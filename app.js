@@ -5715,7 +5715,7 @@
         candidates.set(key, {
           title: albumTitle,
           artist: artistName || 'Various Artists',
-          artUrl: row.imgurl || '',
+          artUrl: row.cols.art?.value || (row.media_id ? `/shared/mediaart.php?type0=id&value0=${row.media_id}` : ''),
           stacklink: row.stacklink,
           reason,
           score,
@@ -5793,7 +5793,7 @@
             title,
             artist: r.cols.artist?.display || '',
             album: r.cols.album?.display || '',
-            artUrl: r.imgurl || (id ? `/shared/mediaart.php?type0=id&value0=${id}` : ''),
+            artUrl: r.cols.art?.value || (id ? `/shared/mediaart.php?type0=id&value0=${id}` : ''),
             stacklink: r.stacklink || (id ? `type0=id&value0=${id}` : ''),
             plays: 0,
             badge: 'เล่นล่าสุดใน Audio1',
@@ -6080,11 +6080,11 @@
             return `
               <div class="fy-card" data-fy-idx="${idx}">
                 <div class="fy-cover-wrap">
-                  ${art ? `<img class="fy-cover" loading="lazy" src="${escHtml(art)}" alt="" onerror="this.style.display='none'" />` : ''}
-                  <div class="art-fallback" style="${art ? 'z-index:-1;' : ''}">
+                  <div class="art-fallback">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
                   </div>
-                  <button class="fy-play-fab" data-fy-play="${idx}" title="เล่นทันที" aria-label="เล่นทันที">
+                  ${art ? `<img class="fy-cover" loading="lazy" src="${escHtml(art)}" alt="" style="position:relative;z-index:1;" onerror="this.style.display='none'" />` : ''}
+                  <button class="fy-play-fab" style="z-index:2;" data-fy-play="${idx}" title="เล่นทันที" aria-label="เล่นทันที">
                     <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
                   </button>
                 </div>
