@@ -20,14 +20,14 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   # Auto-update thebeast container whenever new code is pushed to GitHub (checks every 5 minutes)
-  # Note: If running on the SAME Ubuntu machine as SDHCCTV (which already runs sdhcctv-watchtower),
-  # you can start only the app with `docker compose up -d thebeast` and share the existing Watchtower.
+  # Uses nickfedor/watchtower (actively maintained fork compatible with Docker Engine 29+ API >= 1.44)
   watchtower:
-    image: containrrr/watchtower:latest
+    image: nickfedor/watchtower:latest
     container_name: thebeast-watchtower
     restart: unless-stopped
     environment:
       - TZ=Asia/Bangkok
+      - DOCKER_API_VERSION=1.44
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_LABEL_ENABLE=true
       - WATCHTOWER_POLL_INTERVAL=300

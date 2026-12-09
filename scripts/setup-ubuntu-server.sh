@@ -154,13 +154,21 @@ ok "ดึง Image ${IMAGE_NAME} ล่าสุดเรียบร้อย�
 step "6/6 เปิดใช้งาน TheBeast และระบบอัปเดตอัตโนมัติ (Watchtower)"
 cd "$PROJECT_DIR"
 
-EXISTING_WT="$(docker ps --filter "ancestor=containrrr/watchtower" --format '{{.Names}}' | grep -v '^thebeast-watchtower$' | head -n 1 || true)"
+EXISTING_WT="$(docker ps --format '{{.Names}}\t{{.Image}}' | grep -i 'watchtower' | grep -v '^thebeast-watchtower' | head -n 1 || true)"
 if [[ -n "$EXISTING_WT" ]]; then
-  ok "พบ Watchtower เดิมกำลังทำงานอยู่แล้ว (${EXISTING_WT}) — จะแชร์ Watchtower ตัวเดิม (ไม่รันซ้ำ)"
-  docker compose up -d thebeast
+  WT_NAME="$(echo "$EXISTING_WT" | awk '{print $1}')"
+  WT_IMG="$(echo "$EXISTING_WT" | awk '{print $2}')"
+  if [[ "$WT_IMG" == *"containrrr/watchtower"* ]]; then
+    warn "พบ Watchtower รุ่นเก่า (${WT_NAME} · ${WT_IMG}) ซึ่งไม่รองรับ Docker 29+ (API 1.44)"
+    warn "กำลังเปิด thebeast-watchtower (nickfedor/watchtower) เพื่อให้อัปเดตอัตโนมัติได้ปกติ"
+    docker compose up -d
+  else
+    ok "พบ Watchtower ที่รองรับอยู่แล้ว (${WT_NAME}) — จะแชร์ Watchtower ตัวเดิม (ไม่รันซ้ำ)"
+    docker compose up -d thebeast
+  fi
 else
   docker compose up -d
-  ok "เปิดทั้ง thebeast และ thebeast-watchtower เรียบร้อยแล้ว (เช็กอัปเดตจาก GitHub ทุก 5 นาที)"
+  ok "เปิดทั้ง thebeast และ thebeast-watchtower (nickfedor/watchtower) เรียบร้อยแล้ว (เช็กอัปเดตทุก 5 นาที)"
 fi
 
 # Health verification
