@@ -2751,9 +2751,17 @@ a {
   }
 }
 
-/* Mobile & Portrait Tablet (<= 900px): true viewport-locked flex-column layout */
+/* Mobile & Portrait Tablet (<= 900px): true flex-column layout */
 @media (max-width: 900px) {
-  html,
+  html {
+    position: static;
+    width: 100%;
+    max-width: 100vw;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
   body {
     position: fixed;
     inset: 0;
@@ -2764,8 +2772,6 @@ a {
     min-height: 0;
     overflow: hidden;
     touch-action: manipulation;
-  }
-  body {
     display: flex;
     flex-direction: column;
   }
@@ -2815,20 +2821,35 @@ a {
 }
 
 /* iOS Home Screen Standalone PWA:
-   1) Override WebKit 100dvh bug (which subtracts status-bar height & leaves a ~54pt bottom gap) using 100vh/100lvh
-   2) Clear iOS 26 Liquid Glass progressive status-bar blur (~78-84pt) so topbar title stays razor sharp */
+   1) Never use position:fixed/inset:0 on html/body in standalone mode (WebKit clips fixed root at ~800pt)
+   2) Use static 100vh/100lvh so the app reaches the true physical bottom edge (zero gap, zero clipping)
+   3) Clear iOS 26 Liquid Glass progressive status-bar blur (~78-84pt) so topbar title stays razor sharp */
 @media (max-width: 900px) and (display-mode: standalone),
        (max-width: 900px) and (display-mode: fullscreen) {
-  html,
-  body {
+  html {
+    position: static !important;
+    inset: auto !important;
     height: 100vh !important;
     height: 100lvh !important;
+    min-height: 100vh !important;
+    overflow: visible !important;
+    background: #0c0e14;
+  }
+  body {
+    position: static !important;
+    inset: auto !important;
+    height: 100vh !important;
+    height: 100lvh !important;
+    min-height: 100vh !important;
+    overflow: hidden !important;
+    background: var(--bg-1);
   }
   .topbar {
     padding-top: max(calc(28px + env(safe-area-inset-top, 0px)), 86px) !important;
   }
   .mobile-nav {
-    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px)) !important;
+    padding-top: 6px !important;
+    padding-bottom: max(22px, env(safe-area-inset-bottom, 0px)) !important;
   }
   .queue-drawer {
     padding-top: max(calc(24px + env(safe-area-inset-top, 0px)), 80px) !important;
@@ -2838,19 +2859,29 @@ html.standalone-ios {
   background: #0c0e14;
 }
 @media (max-width: 900px) {
-  html.standalone-ios,
-  html.standalone-ios body {
+  html.standalone-ios {
+    position: static !important;
+    inset: auto !important;
     height: 100vh !important;
     height: 100lvh !important;
+    min-height: 100vh !important;
+    overflow: visible !important;
   }
   html.standalone-ios body {
+    position: static !important;
+    inset: auto !important;
+    height: 100vh !important;
+    height: 100lvh !important;
+    min-height: 100vh !important;
+    overflow: hidden !important;
     background: var(--bg-1);
   }
   html.standalone-ios .topbar {
     padding-top: max(calc(28px + env(safe-area-inset-top, 0px)), 86px) !important;
   }
   html.standalone-ios .mobile-nav {
-    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px)) !important;
+    padding-top: 6px !important;
+    padding-bottom: max(22px, env(safe-area-inset-bottom, 0px)) !important;
   }
   html.standalone-ios .queue-drawer {
     padding-top: max(calc(24px + env(safe-area-inset-top, 0px)), 80px) !important;
