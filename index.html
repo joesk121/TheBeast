@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261209d" />
+  <link rel="stylesheet" href="styles.css?v=20261209e" />
 </head>
 <body>
   <div class="app-shell">
@@ -250,6 +250,9 @@
     </div>
 
     <div class="player-right">
+      <button class="ctrl-btn sm" id="btnFileInfoBar" title="รายละเอียดไฟล์เพลงที่กำลังเล่น" aria-label="ดูรายละเอียดไฟล์เพลงที่กำลังเล่น">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      </button>
       <button class="ctrl-btn sm" id="btnExpandNpBar" title="ขยายหน้าต่าง Now Playing เต็มจอ" aria-label="ขยายหน้าต่าง Now Playing">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       </button>
@@ -291,7 +294,12 @@
     <div class="np-modal-card">
       <div class="np-modal-top">
         <span class="np-modal-zone" id="modalZoneLabel">NOW PLAYING · MUSIC ROOM</span>
-        <button class="icon-btn" id="btnCloseNpModal" aria-label="ปิด">×</button>
+        <div class="np-modal-top-actions">
+          <button class="icon-btn" id="btnFileInfoModal" title="รายละเอียดไฟล์เพลงที่กำลังเล่น" aria-label="ดูรายละเอียดไฟล์เพลงที่กำลังเล่น">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          </button>
+          <button class="icon-btn" id="btnCloseNpModal" aria-label="ปิด">×</button>
+        </div>
       </div>
       <div class="np-modal-art-wrap">
         <img id="modalArt" class="np-modal-art" alt="" src="" />
@@ -336,6 +344,24 @@
         </button>
         <input type="range" id="modalVol" class="range-slider" min="0" max="100" value="100" />
         <span class="vol-val" id="modalVolVal">100</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Now Playing File Details Modal -->
+  <div class="modal-backdrop hidden" id="fileInfoModal">
+    <div class="settings-card file-info-card">
+      <div class="drawer-header">
+        <div>
+          <h2>รายละเอียดไฟล์เพลงที่กำลังเล่น</h2>
+          <span class="drawer-sub" id="fiHeaderSub">—</span>
+        </div>
+        <button class="icon-btn" id="btnCloseFileInfo" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body" id="fileInfoBody"></div>
+      <div class="settings-footer">
+        <button class="btn-secondary hidden" id="btnFileInfoEdit" style="margin-right:auto;">✏️ แก้ไขข้อมูลเพลง</button>
+        <button class="btn-primary" id="btnDoneFileInfo">ปิด</button>
       </div>
     </div>
   </div>
@@ -662,6 +688,6 @@
   <!-- Toast Notification -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="app.js?v=20261209d"></script>
+  <script src="app.js?v=20261209e"></script>
 </body>
 </html>

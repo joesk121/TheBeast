@@ -116,6 +116,8 @@
     npTitle: $('npTitle'),
     npSub: $('npSub'),
     npSignal: $('npSignal'),
+    btnFileInfoBar: $('btnFileInfoBar'),
+    btnFileInfoModal: $('btnFileInfoModal'),
     btnShuffle: $('btnShuffle'),
     btnPrev: $('btnPrev'),
     btnPlayPause: $('btnPlayPause'),
@@ -172,6 +174,10 @@
     lanUrlsBox: $('lanUrlsBox'),
 
     // Track Metadata Editor Modal & Audio Engine
+    fileInfoModal: $('fileInfoModal'),
+    fiHeaderSub: $('fiHeaderSub'),
+    fileInfoBody: $('fileInfoBody'),
+    btnFileInfoEdit: $('btnFileInfoEdit'),
     trackEditModal: $('trackEditModal'),
     teHeaderSub: $('teHeaderSub'),
     teFileBar: $('teFileBar'),
@@ -1390,6 +1396,9 @@
 
     // Queue badge & live playing indicator lights across all visible track lists
     el.sideQueueBadge.textContent = String(active.listSize || 0);
+    const hasFileInfoTarget = Boolean(hasSong || (active.mediaId && active.mediaId !== '-1'));
+    if (el.btnFileInfoBar) el.btnFileInfoBar.classList.toggle('is-disabled', !hasFileInfoTarget);
+    if (el.btnFileInfoModal) el.btnFileInfoModal.classList.toggle('is-disabled', !hasFileInfoTarget);
     syncActiveTrackIndicators();
   }
 
@@ -4338,6 +4347,299 @@
     }
   }
 
+  // --- Now Playing File Details Modal ---
+  let fiCurrentMediaId = '';
+  let fiLoadSeq = 0;
+
+  function closeFileInfoModal() {
+    if (el.fileInfoModal) el.fileInfoModal.classList.add('hidden');
+  }
+
+  function copyTextToClipboard(text, label = 'ข้อมูล') {
+    if (!text) return;
+    const onDone = () => showToast(`คัดลอก${label}แล้ว`);
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(onDone).catch(() => fallbackCopyText(text, onDone));
+    } else {
+      fallbackCopyText(text, onDone);
+    }
+  }
+
+  function fallbackCopyText(text, onDone) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (onDone) onDone();
+    } catch {
+      showToast('ไม่สามารถคัดลอกได้');
+    }
+  }
+
+  async function openNowPlayingFileInfoModal() {
+    const active = getActivePlayer();
+    const browserMode = isBrowserMode();
+    const hasSong = Boolean(active.title && active.title !== 'End of Playlist');
+    const mediaId = active.mediaId && String(active.mediaId) !== '-1' ? String(active.mediaId) : '';
+
+    if (!hasSong && !mediaId) {
+      showToast('ยังไม่มีเพลงที่กำลังเล่นอยู่');
+      return;
+    }
+
+    const seq = ++fiLoadSeq;
+    fiCurrentMediaId = mediaId;
+    el.fiHeaderSub.textContent = mediaId
+      ? `ID #${mediaId} · ${browserMode ? 'This Browser' : `Music Room (Zone ${cfg.zone})`}`
+      : (browserMode ? 'This Browser' : `Music Room (Zone ${cfg.zone})`);
+    el.btnFileInfoEdit.classList.toggle('hidden', !mediaId);
+    el.fileInfoModal.classList.remove('hidden');
+
+    const statusText = active.status === 'playing'
+      ? 'กำลังเล่น'
+      : active.status === 'paused'
+        ? 'หยุดชั่วคราว'
+        : 'หยุดเล่น';
+    const baseSig = formatSignalPath(active.mime, active.sampleString);
+    const artSrc = active.artUrl ? buildArtUrl(active.artUrl, 240) : '';
+
+    const buildHeroHtml = (title, artist, album, signalLabel) => `
+      <div class="fi-hero">
+        <div class="fi-art-wrap">
+          ${artSrc ? `<img class="fi-art" src="${escHtml(artSrc)}" alt="" onerror="this.style.display='none'" />` : ''}
+          <div class="art-fallback" style="${artSrc ? 'z-index:-1;' : ''}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </div>
+        </div>
+        <div class="fi-hero-meta">
+          <div class="fi-title">${escHtml(title || 'ไม่ทราบชื่อเพลง')}</div>
+          <div class="fi-sub">${escHtml([artist, album].filter(Boolean).join(' · ') || '—')}</div>
+          <div class="fi-badges">
+            <span class="fi-badge ${active.status === 'playing' ? 'live' : ''}">${escHtml(statusText)}</span>
+            <span class="fi-badge">${escHtml(browserMode ? 'This Browser' : `Music Room · Zone ${cfg.zone}`)}</span>
+            ${signalLabel ? `<span class="fi-badge gold">${escHtml(signalLabel)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    el.fileInfoBody.innerHTML =
+      buildHeroHtml(active.title, active.artist, active.album, baseSig) +
+      `<div class="fi-loading">กำลังดึงรายละเอียดไฟล์จาก Audio1…</div>`;
+
+    if (!mediaId) {
+      const basicSpecs = [
+        ['รูปแบบไฟล์', active.mime || '—'],
+        ['Signal Path', baseSig || '—'],
+        ['เวลาปัจจุบัน / ความยาว', `${formatTime(active.elapsed)} / ${formatTime(active.total)}`],
+        ['ลำดับในคิว', active.listSize > 0 ? `${(active.position || 0) + 1} / ${active.listSize}` : '—'],
+      ];
+      el.fileInfoBody.innerHTML =
+        buildHeroHtml(active.title, active.artist, active.album, baseSig) +
+        `<div class="fi-section">
+          <div class="fi-section-title">ข้อมูลเสียง &amp; การเล่น</div>
+          <div class="fi-spec-grid">
+            ${basicSpecs.map(([k, v]) => `<div class="fi-spec-card"><span class="fi-spec-label">${escHtml(k)}</span><span class="fi-spec-val">${escHtml(v)}</span></div>`).join('')}
+          </div>
+        </div>`;
+      return;
+    }
+
+    try {
+      const [browserXml, audioMeta] = await Promise.all([
+        apiFetchText(`/shared/mediabrowser.php?centerwidth=1000&type0=id&value0=${encodeURIComponent(mediaId)}&force_list=true`),
+        fetchTrackAudioMeta(mediaId).catch(() => null),
+      ]);
+      if (seq !== fiLoadSeq) return;
+
+      const doc = parseXmlDoc(browserXml);
+      const tech = {};
+      const techList = [];
+      for (const a of doc.querySelectorAll('media > attributes > attribute')) {
+        const name = a.getAttribute('name') || '';
+        const display = a.getAttribute('display') || name;
+        const value = (a.getAttribute('value') || '').trim();
+        if (name) {
+          tech[name] = { display, value };
+          techList.push({ name, display, value });
+        }
+      }
+
+      const fieldVals = {};
+      for (const row of doc.querySelectorAll('media > list > data > row')) {
+        for (const col of row.querySelectorAll('column')) {
+          const name = col.getAttribute('name') || '';
+          if (name && name !== 'attribute') {
+            const raw = (col.getAttribute('display') || '').trim();
+            if (raw) fieldVals[name] = fixMojibake(raw);
+          }
+        }
+      }
+
+      const cleanTitle = (audioMeta?.title && fixMojibake(audioMeta.title)) || fieldVals.title || active.title;
+      const cleanArtist = (audioMeta?.artist && fixMojibake(audioMeta.artist)) || fieldVals.artist || active.artist;
+      const cleanAlbum = (audioMeta?.album && fixMojibake(audioMeta.album)) || fieldVals.album || active.album;
+
+      const formatVal = tech.mime_type?.value || audioMeta?.fileMime || active.mime || '—';
+      const bitwidth = tech.sample_bitwidth?.value || '';
+      const freq = tech.sample_frequency?.value || '';
+      const resVal = (bitwidth && freq)
+        ? `${bitwidth}-bit / ${freq}`
+        : (freq || bitwidth || (audioMeta?.sampleString || active.sampleString || '—'));
+      const bitrateVal = tech.sample_bitrate?.value || (browserMode && browserPlayer.usingFallbackMp3 ? '192 kbps (MP3 Fallback)' : '—');
+      const sizeVal = tech.file_size?.value || '—';
+      const durVal = tech.duration?.value || formatTime(active.total);
+      const playedVal = tech.times_played?.value ? `${tech.times_played.value} ครั้ง` : '—';
+      const queuePosVal = active.listSize > 0
+        ? `${Math.min(active.listSize, (active.position || 0) + 1)} / ${active.listSize}`
+        : '—';
+      const fileUrl = tech.file_url?.value || audioMeta?.fileUrl || '';
+      const fileName = fileUrl ? decodeURIComponentSafe(fileUrl.split('/').pop() || fileUrl) : '';
+
+      const specItems = [
+        ['รูปแบบไฟล์ (Format)', formatVal],
+        ['ความละเอียด (Resolution)', resVal],
+        ['บิตเรต (Bitrate)', bitrateVal],
+        ['ขนาดไฟล์ (File Size)', sizeVal],
+        ['ความยาวเพลง (Duration)', active.total > 0 ? `${durVal} (เล่นถึง ${formatTime(active.elapsed)})` : durVal],
+        ['จำนวนครั้งที่เล่น', playedVal],
+        ['รหัสไฟล์ (Media ID)', `#${mediaId}`],
+        ['ลำดับในคิว (Queue)', queuePosVal],
+      ];
+
+      if (browserMode) {
+        specItems.push([
+          'โหมดสตรีมบนเบราว์เซอร์',
+          browserPlayer.usingFallbackMp3 ? 'MP3 192 kbps (Auto Fallback)' : (cfg.browserQuality === 'mp3' ? 'MP3 192 kbps' : 'Lossless ต้นฉบับ'),
+        ]);
+      }
+
+      const primaryTechKeys = new Set([
+        'mime_type',
+        'sample_bitwidth',
+        'sample_frequency',
+        'sample_bitrate',
+        'file_size',
+        'duration',
+        'times_played',
+        'file_url',
+      ]);
+      const extraTechRows = techList
+        .filter((t) => !primaryTechKeys.has(t.name) && t.value)
+        .map((t) => [t.display || t.name, fixMojibake(t.value)]);
+
+      const META_LABELS = [
+        ['track', 'เลขแทร็ก (Track)'],
+        ['disk', 'แผ่นที่ (Disk)'],
+        ['genre', 'แนวเพลง (Genre)'],
+        ['recorddate', 'ปีบันทึกเสียง'],
+        ['releasedate', 'วันวางจำหน่าย'],
+        ['performance', 'Performance'],
+        ['composer', 'นักแต่งเพลง (Composer)'],
+        ['conductor', 'Conductor'],
+        ['orchestra', 'Orchestra'],
+        ['cd_catalog_number', 'Catalog #'],
+        ['encodedby', 'Encoded By'],
+        ['upc', 'UPC'],
+        ['review', 'Review'],
+        ['user_comment', 'หมายเหตุ (Comment)'],
+      ];
+      const metaRows = META_LABELS
+        .filter(([k]) => fieldVals[k])
+        .map(([k, label]) => [label, fieldVals[k]]);
+
+      const allMetaRows = [...metaRows, ...extraTechRows];
+      const heroSig = formatSignalPath(formatVal, audioMeta?.sampleString || active.sampleString) || baseSig;
+
+      let html = buildHeroHtml(cleanTitle, cleanArtist, cleanAlbum, heroSig);
+
+      html += `
+        <div class="fi-section">
+          <div class="fi-section-title">ข้อมูลไฟล์และสัญญาณเสียง (Audio &amp; File Info)</div>
+          <div class="fi-spec-grid">
+            ${specItems.map(([k, v]) => `
+              <div class="fi-spec-card">
+                <span class="fi-spec-label">${escHtml(k)}</span>
+                <span class="fi-spec-val">${escHtml(v)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      if (fileUrl) {
+        html += `
+          <div class="fi-section">
+            <div class="fi-section-title">ที่อยู่ไฟล์ต้นฉบับ (File Path / URL)</div>
+            <div class="fi-path-box">
+              <div class="fi-path-text">${fileName && fileName !== fileUrl ? `<strong style="color:var(--text-0);">${escHtml(fileName)}</strong><br/>` : ''}${escHtml(fileUrl)}</div>
+              <button type="button" class="fi-copy-btn" id="btnCopyFiPath">คัดลอก</button>
+            </div>
+          </div>
+        `;
+      }
+
+      if (browserMode && browserPlayer.currentStreamUrl && browserPlayer.currentStreamUrl !== fileUrl) {
+        html += `
+          <div class="fi-section">
+            <div class="fi-section-title">สตรีมที่กำลังเล่นบนเบราว์เซอร์ (Active Stream)</div>
+            <div class="fi-path-box">
+              <div class="fi-path-text">${escHtml(browserPlayer.currentStreamUrl)}</div>
+              <button type="button" class="fi-copy-btn" id="btnCopyFiStream">คัดลอก</button>
+            </div>
+          </div>
+        `;
+      }
+
+      if (allMetaRows.length > 0) {
+        html += `
+          <div class="fi-section">
+            <div class="fi-section-title">เมตาดาต้าและรายละเอียดเพิ่มเติม (Metadata)</div>
+            <div class="fi-meta-table">
+              ${allMetaRows.map(([k, v]) => `
+                <div class="fi-meta-row">
+                  <div class="fi-meta-k">${escHtml(k)}</div>
+                  <div class="fi-meta-v">${escHtml(v)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      el.fiHeaderSub.textContent = `ID #${mediaId}` + (cleanAlbum ? ` · ${cleanAlbum}` : '');
+      el.fileInfoBody.innerHTML = html;
+
+      const copyPathBtn = $('btnCopyFiPath');
+      if (copyPathBtn) {
+        copyPathBtn.onclick = () => copyTextToClipboard(fileUrl, 'ที่อยู่ไฟล์');
+      }
+      const copyStreamBtn = $('btnCopyFiStream');
+      if (copyStreamBtn) {
+        copyStreamBtn.onclick = () => copyTextToClipboard(browserPlayer.currentStreamUrl, 'ลิงก์สตรีม');
+      }
+    } catch (err) {
+      if (seq !== fiLoadSeq) return;
+      el.fileInfoBody.innerHTML =
+        buildHeroHtml(active.title, active.artist, active.album, baseSig) +
+        `<div class="fi-loading" style="color:var(--danger);">โหลดรายละเอียดไฟล์ไม่สำเร็จ: ${escHtml(err.message)}</div>`;
+    }
+  }
+
+  function decodeURIComponentSafe(str) {
+    try {
+      return decodeURIComponent(str);
+    } catch {
+      return str;
+    }
+  }
+
   // --- Per-Track Metadata Editor (Admin View + Full Track Modal) ---
   const TRACK_EDIT_FIELDS = [
     ['title', 'teTitle'],
@@ -5174,7 +5476,10 @@
       }
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeRowActionMenu();
+      if (e.key === 'Escape') {
+        closeRowActionMenu();
+        closeFileInfoModal();
+      }
     });
     el.contentScroll.addEventListener('scroll', closeRowActionMenu, { passive: true });
 
@@ -5335,6 +5640,18 @@
 
     // Click Now Playing bar -> jump back to song source view; Expand button -> Fullscreen modal
     $('playerExpandTrigger').onclick = () => navigateToNowPlayingSource();
+    if (el.btnFileInfoBar) el.btnFileInfoBar.onclick = () => openNowPlayingFileInfoModal();
+    if (el.btnFileInfoModal) el.btnFileInfoModal.onclick = () => openNowPlayingFileInfoModal();
+    $('btnCloseFileInfo').onclick = closeFileInfoModal;
+    $('btnDoneFileInfo').onclick = closeFileInfoModal;
+    el.fileInfoModal.addEventListener('click', (e) => {
+      if (e.target === el.fileInfoModal) closeFileInfoModal();
+    });
+    el.btnFileInfoEdit.onclick = () => {
+      const id = fiCurrentMediaId;
+      closeFileInfoModal();
+      if (id) openTrackEditModal(id, () => forceRefreshState());
+    };
     const expBtn = $('btnExpandNpBar');
     if (expBtn) expBtn.onclick = () => el.npModal.classList.remove('hidden');
     $('btnCloseNpModal').onclick = () => el.npModal.classList.add('hidden');
