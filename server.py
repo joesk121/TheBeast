@@ -12,6 +12,7 @@ import base64
 import http.client
 import json
 import os
+import signal
 import socket
 import ssl
 import sys
@@ -25,7 +26,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 DEFAULT_TARGET = os.environ.get("THEBEAST_TARGET", "http://10.116.1.200")
 DEFAULT_PORT = int(os.environ.get("THEBEAST_PORT", "8080"))
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-TASTE_FILE = os.path.join(ROOT_DIR, ".thebeast_taste.json")
+DATA_DIR = os.environ.get("THEBEAST_DATA_DIR", "").strip() or ROOT_DIR
+TASTE_FILE = os.path.join(DATA_DIR, ".thebeast_taste.json")
 TASTE_LOCK = threading.Lock()
 CHARTS_CACHE = {}
 CHARTS_CACHE_TTL = 1800  # 30 minutes
@@ -136,6 +138,7 @@ def load_taste_store():
 
 def save_taste_store(data):
     with TASTE_LOCK:
+        os.makedirs(DATA_DIR, exist_ok=True)
         tmp = TASTE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -788,21 +791,29 @@ def main():
     httpd.daemon_threads = True
 
     lan_ips = get_lan_ips()
-    print("=" * 60)
-    print("  TheBeast Web — Modern Hi-Fi Controller")
-    print("=" * 60)
-    print(f"  Music Server : {TheBeastHandler.target_base}")
-    print(f"  Local URL    : http://localhost:{args.port}")
+    print("=" * 60, flush=True)
+    print("  TheBeast Web — Modern Hi-Fi Controller", flush=True)
+    print("=" * 60, flush=True)
+    print(f"  Music Server : {TheBeastHandler.target_base}", flush=True)
+    print(f"  Data Dir     : {DATA_DIR}", flush=True)
+    print(f"  Local URL    : http://localhost:{args.port}", flush=True)
     for ip in lan_ips:
-        print(f"  LAN URL      : http://{ip}:{args.port}  (เปิดบน iPad / มือถือ)")
-    print("=" * 60)
-    print("  กด Ctrl+C เพื่อหยุดเซิร์ฟเวอร์")
-    print()
+        print(f"  LAN URL      : http://{ip}:{args.port}  (เปิดบน iPad / มือถือ)", flush=True)
+    print("=" * 60, flush=True)
+    print("  กด Ctrl+C เพื่อหยุดเซิร์ฟเวอร์", flush=True)
+    print(flush=True)
+
+    def _handle_sigterm(signum, frame):
+        print("\nReceived SIGTERM — stopping TheBeast Web server...", flush=True)
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
 
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping TheBeast Web server...")
+        print("\nStopping TheBeast Web server...", flush=True)
+    finally:
         httpd.server_close()
 
 

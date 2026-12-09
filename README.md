@@ -16,8 +16,48 @@
 1. เปิด Safari / Chrome แล้วพิมพ์ **LAN URL** ที่แสดงในหน้าต่าง Terminal (หรือกดดูในเมนู **ตั้งค่า & LAN** มุมซ้ายล่างของหน้าเว็บ) เช่น `http://10.116.1.xxx:8080`
 2. *(แนะนำสำหรับ iPad / iPhone)* กดปุ่ม **Share** → **Add to Home Screen** เพื่อเปิดแบบเต็มจอเหมือนแอป Roon / Tidal
 
+### 4. บน Ubuntu Linux Server — แบบ Docker + อัปเดตอัตโนมัติจาก GitHub (แนะนำสำหรับเปิด 24 ชม.)
+ทุกครั้งที่มีการ `git push origin main` ระบบ **GitHub Actions** จะบิลด์ Docker Image (`ghcr.io/joesk121/thebeast:latest` รองรับทั้ง `amd64` และ `arm64`, ขนาดเล็ก ~50 MB) ให้อัตโนมัติ และ **Watchtower** บนเครื่อง Ubuntu จะคอยโหลดเวอร์ชันใหม่มารีสตาร์ทให้เองทุก 5 นาที *(ไม่ชนพอร์ตกับโปรเจค SDHCCTV และแชร์ `sdhcctv-watchtower` ตัวเดิมอัตโนมัติหากรันบนเครื่องเดียวกัน)*
+
+#### ติดตั้งครั้งเดียวจบด้วยสคริปต์อัตโนมัติ
+```bash
+git clone https://github.com/joesk121/TheBeast.git /opt/thebeast
+cd /opt/thebeast
+sudo bash scripts/setup-ubuntu-server.sh
+```
+
+สคริปต์จะตรวจสอบและติดตั้งให้ครบอัตโนมัติ:
+1. ตรวจระบบปฏิบัติการ + ทดสอบการเชื่อมต่อไปยัง Music Server (`http://10.116.1.200`)
+2. ติดตั้ง Docker (หากยังไม่มี) และเปิดพอร์ต `8080/tcp` บน UFW (หากเปิดใช้งานอยู่)
+3. สร้างโฟลเดอร์ `data/` เพื่อเก็บข้อมูล AI Taste Learning (`.thebeast_taste.json`) ไว้ไม่ให้หายเมื่ออัปเดตคอนเทนเนอร์
+4. ดึง Image ล่าสุดจาก `ghcr.io/joesk121/thebeast:latest` *(รองรับทั้ง Public และ Private Package)*
+5. เปิดใช้งาน `thebeast` และเช็กอัตโนมัติว่ามี `Watchtower` เดิมรันอยู่แล้วหรือไม่ (ถ้ามีจาก SDHCCTV จะแชร์ตัวเดิม ไม่รันซ้ำ)
+
+#### วิธีติดตั้งแบบไม่ `git clone` (ใช้เฉพาะ `docker-compose.yml`)
+```bash
+mkdir -p ~/thebeast && cd ~/thebeast
+curl -fsSL https://raw.githubusercontent.com/joesk121/TheBeast/main/docker-compose.yml -o docker-compose.yml
+docker compose up -d          # หรือ docker compose up -d thebeast หากมี Watchtower จาก SDHCCTV อยู่แล้ว
+```
+
+#### คำสั่งดูแล Docker บน Ubuntu
+```bash
+cd /opt/thebeast
+docker compose ps                                 # ดูสถานะคอนเทนเนอร์
+docker compose logs -f thebeast                   # ดู Log สด
+docker compose pull && docker compose up -d       # บังคับอัปเดตเวอร์ชันล่าสุดทันที (ไม่ต้องรอ Watchtower)
+docker compose down                               # หยุดระบบ (ข้อมูล AI Taste ใน data/ ยังอยู่ครบ)
+```
+
+> **ข้อควรตรวจสอบ:** เครื่อง Ubuntu ที่รัน TheBeast ต้องสามารถเข้าถึง IP ของ Music Server (`http://10.116.1.200`) ได้ในวง LAN/Route เดียวกัน และหากต้องการปรับ IP/Port สามารถรัน `sudo THEBEAST_PORT=8080 THEBEAST_TARGET=http://10.116.1.200 bash scripts/setup-ubuntu-server.sh` ได้ทันที
+
 ## ฟีเจอร์หลัก
-### หน้าบ้าน (ฟังเพลง & ค้นหา)
+### หน้าบ้าน (Home AI, ฟังเพลง & ค้นหา)
+* **หน้าหลัก (Home Landing):**
+  * **For You (AI เรียนรู้การฟัง):** จดจำเพลง แนวเพลง และศิลปินที่เปิดฟังจากทั้ง Music Room และ This Browser แล้วสุ่มแนะนำเพลงสไตล์ใกล้เคียงจากคลังในเครื่อง พร้อมปุ่ม **สุ่มเพลงสไตล์คุณ (AI Radio)**
+  * **HIT (เล่นบ่อย):** จัดอันดับ Top 10 เพลงที่คุณเปิดฟังบ่อยที่สุดบนเครื่องนี้
+  * **World Explore (Top 10 Tidal & iTunes):** ดึงชาร์ต Top 10 โลก/ไทย เทียบคลังในเครื่องอัตโนมัติ — เพลงที่มีแล้วกดเล่นได้ทันที เพลงที่ยังไม่มีจะแนะนำให้ Download ไฟล์ Lossless (Qobuz, HDtracks, Tidal, iTunes) พร้อมฟังตัวอย่าง 30 วินาที
+* **ดูรายละเอียดไฟล์เพลงที่กำลังเล่น (`ⓘ` บนแถบด้านล่าง):** แสดงรูปแบบไฟล์, Bit-depth/Sample Rate, Bitrate, ขนาดไฟล์, ที่อยู่ไฟล์ (คัดลอกได้) และ Metadata ครบถ้วน
 * **เลือกปลายทางเสียงได้ทันที (`Music Room` / `This Browser`):** สลับได้จากปุ่มมุมขวาบนว่าจะสั่งเล่นออกเครื่องเสียงในห้องเพลง (`Music Room`) หรือสตรีมเพลงมาฟังบนคอม/iPad/มือถือเครื่องที่เปิดเว็บนี้อยู่ (`This Browser` รองรับทั้ง Lossless WAV/FLAC และ MP3 192 kbps โดยไม่รบกวนห้องเพลง)
 * **เลือกดูคลังเพลง:** อัลบั้ม (พร้อมปก), เพิ่มล่าสุด, เล่นล่าสุด, ศิลปิน, เพลงทั้งหมด, เพลย์ลิสต์, แนวเพลง
 * **ค้นหาพร้อมกันทุกหมวด:** พิมพ์ชื่ออัลบั้ม ศิลปิน ชื่อเพลง หรือเพลย์ลิสต์ได้ทั้งไทยและอังกฤษ

@@ -1,0 +1,37 @@
+services:
+  thebeast:
+    image: ghcr.io/joesk121/thebeast:latest
+    container_name: thebeast
+    restart: unless-stopped
+    # Host networking gives direct LAN access to ReQuest Audio1 (10.116.1.200) and accurate LAN IP discovery
+    network_mode: host
+    environment:
+      - TZ=Asia/Bangkok
+      - THEBEAST_PORT=8080
+      - THEBEAST_TARGET=http://10.116.1.200
+      - THEBEAST_DATA_DIR=/app/data
+      # Optional: Tidal OpenAPI v2 credentials for World Explore (or configure via Settings UI)
+      # - TIDAL_CLIENT_ID=
+      # - TIDAL_CLIENT_SECRET=
+    volumes:
+      # Keeps AI Taste Learning history & Tidal credentials safe across container updates
+      - ./data:/app/data
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  # Auto-update thebeast container whenever new code is pushed to GitHub (checks every 5 minutes)
+  # Note: If running on the SAME Ubuntu machine as SDHCCTV (which already runs sdhcctv-watchtower),
+  # you can start only the app with `docker compose up -d thebeast` and share the existing Watchtower.
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: thebeast-watchtower
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Bangkok
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_POLL_INTERVAL=300
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Uncomment below ONLY if ghcr.io/joesk121/thebeast is a Private package:
+      # - ./docker-auth.json:/config.json:ro

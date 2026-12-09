@@ -1,0 +1,16 @@
+.git
+.github
+.DS_Store
+__pycache__
+*.pyc
+data
+.thebeast_taste.json
+docker-auth.json
+*.log
+.env
+.env.local
+Start-TheBeast.bat
+Start-TheBeast.command
+scripts
+README.md
+docker-compose.yml

@@ -22,3 +22,5 @@ venv/
 .env
 .env.local
 .thebeast_taste.json
+data/
+docker-auth.json
