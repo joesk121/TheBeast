@@ -9,9 +9,11 @@ Zero external dependencies (Python 3 standard library only).
 
 import argparse
 import base64
+import collections
 import http.client
 import json
 import os
+import platform
 import signal
 import socket
 import ssl
@@ -32,6 +34,19 @@ TASTE_LOCK = threading.Lock()
 CHARTS_CACHE = {}
 CHARTS_CACHE_TTL = 1800  # 30 minutes
 TIDAL_TOKEN_CACHE = {"token": "", "expires": 0.0}
+SERVER_START_TS = time.time()
+BUILD_SHA = os.environ.get("THEBEAST_BUILD_SHA", "").strip() or "local"
+BUILD_TIME = os.environ.get("THEBEAST_BUILD_TIME", "").strip()
+SERVER_LOG_BUFFER = collections.deque(maxlen=400)
+LOG_LOCK = threading.Lock()
+HTTPD_REF = {"server": None}
+
+
+def append_server_log(line):
+    ts = time.strftime("%Y-%m-%d %H:%M:%S")
+    entry = f"[{ts}] {line.rstrip()}"
+    with LOG_LOCK:
+        SERVER_LOG_BUFFER.append(entry)
 
 # Headers that should not be forwarded hop-by-hop
 HOP_BY_HOP_HEADERS = {
@@ -424,6 +439,134 @@ def fetch_world_chart(source="itunes", country="us", force_refresh=False):
     return payload
 
 
+def _format_uptime(seconds):
+    s = max(0, int(seconds))
+    days, rem = divmod(s, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins, secs = divmod(rem, 60)
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours or days:
+        parts.append(f"{hours}h")
+    if mins or hours or days:
+        parts.append(f"{mins}m")
+    parts.append(f"{secs}s")
+    return " ".join(parts)
+
+
+def _get_memory_rss_mb():
+    try:
+        if os.path.exists("/proc/self/status"):
+            with open("/proc/self/status", "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("VmRSS:"):
+                        kb = int(line.split()[1])
+                        return round(kb / 1024.0, 1)
+    except Exception:
+        pass
+    return None
+
+
+def _check_upstream_health(target_base):
+    parsed = urllib.parse.urlparse(target_base if "://" in target_base else "http://" + target_base)
+    host = parsed.hostname or "10.116.1.200"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    t0 = time.time()
+    try:
+        conn = http.client.HTTPConnection(host, port, timeout=3)
+        conn.request("HEAD", "/", headers={"Host": parsed.netloc})
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        ms = int((time.time() - t0) * 1000)
+        return {"online": True, "status": resp.status, "latencyMs": ms, "host": f"{host}:{port}"}
+    except Exception as exc:
+        return {"online": False, "error": str(exc), "host": f"{host}:{port}"}
+
+
+def _docker_unix_request(method, api_path):
+    sock_path = "/var/run/docker.sock"
+    if not os.path.exists(sock_path):
+        return None
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(5)
+        s.connect(sock_path)
+        req = f"{method} {api_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        s.sendall(req.encode("utf-8"))
+        chunks = []
+        while True:
+            c = s.recv(65536)
+            if not c:
+                break
+            chunks.append(c)
+        s.close()
+        raw = b"".join(chunks)
+        header_end = raw.find(b"\r\n\r\n")
+        if header_end == -1:
+            return None
+        header_txt = raw[:header_end].decode("utf-8", errors="replace")
+        body = raw[header_end + 4:]
+        if "transfer-encoding: chunked" in header_txt.lower():
+            out = bytearray()
+            pos = 0
+            while pos < len(body):
+                nl = body.find(b"\r\n", pos)
+                if nl == -1:
+                    break
+                size = int(body[pos:nl].decode("ascii", errors="ignore").split(";")[0] or "0", 16)
+                if size == 0:
+                    break
+                out.extend(body[nl + 2:nl + 2 + size])
+                pos = nl + 2 + size + 2
+            body = bytes(out)
+        status_line = header_txt.splitlines()[0] if header_txt else ""
+        parts = status_line.split()
+        code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 500
+        return {"status": code, "body": body.decode("utf-8", errors="replace")}
+    except Exception:
+        return None
+
+
+def _get_docker_containers_summary():
+    res = _docker_unix_request("GET", "/containers/json?all=1")
+    if not res or res["status"] != 200:
+        return None
+    try:
+        items = json.loads(res["body"])
+        matched = []
+        for c in items:
+            names = [n.lstrip("/") for n in (c.get("Names") or [])]
+            joined = ",".join(names).lower()
+            img = (c.get("Image") or "").lower()
+            if "thebeast" in joined or "watchtower" in joined or "thebeast" in img:
+                matched.append({
+                    "name": names[0] if names else (c.get("Id") or "")[:12],
+                    "image": c.get("Image") or "",
+                    "state": c.get("State") or "",
+                    "status": c.get("Status") or "",
+                })
+        return matched
+    except Exception:
+        return None
+
+
+def _check_github_latest_commit():
+    url = "https://api.github.com/repos/joesk121/TheBeast/commits/main"
+    data = _http_get_json(url, timeout=8)
+    sha_full = data.get("sha") or ""
+    commit = data.get("commit") or {}
+    msg = (commit.get("message") or "").splitlines()[0] if commit.get("message") else ""
+    date = ((commit.get("committer") or {}).get("date")) or ""
+    return {
+        "sha": sha_full[:7],
+        "shaFull": sha_full,
+        "message": msg,
+        "date": date,
+    }
+
+
 class TheBeastHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     target_base = DEFAULT_TARGET
@@ -439,7 +582,9 @@ class TheBeastHandler(SimpleHTTPRequestHandler):
             return
         if "/proxy/services/ARQService/xmlstate.php" in msg and (" 200 " in msg or " 304 " in msg):
             return
-        sys.stderr.write(f"[TheBeast] {self.address_string()} - {msg}\n")
+        line = f"[TheBeast] {self.address_string()} - {msg}"
+        append_server_log(line)
+        sys.stderr.write(line + "\n")
 
     def end_headers(self):
         # Prevent stale iOS Safari caching of local HTML/CSS/JS while keeping proxy art cacheable
@@ -471,6 +616,9 @@ class TheBeastHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/charts" or self.path.startswith("/api/charts?"):
             self._handle_charts()
             return
+        if self.path == "/api/server-ops" or self.path.startswith("/api/server-ops?"):
+            self._handle_server_ops_get()
+            return
         if self.path.startswith("/proxy/"):
             self._handle_proxy("GET")
             return
@@ -481,6 +629,9 @@ class TheBeastHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/taste" or self.path.startswith("/api/taste?"):
             self._handle_taste_post()
+            return
+        if self.path == "/api/server-ops" or self.path.startswith("/api/server-ops?"):
+            self._handle_server_ops_post()
             return
         if self.path.startswith("/proxy/"):
             self._handle_proxy("POST")
@@ -627,6 +778,186 @@ class TheBeastHandler(SimpleHTTPRequestHandler):
                 "country": country,
                 "items": [],
             })
+
+    def _handle_server_ops_get(self):
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        action = (qs.get("action") or ["status"])[0].lower()
+
+        if action == "logs":
+            lines_n = min(400, max(20, int((qs.get("lines") or ["120"])[0] or "120")))
+            with LOG_LOCK:
+                buf_lines = list(SERVER_LOG_BUFFER)[-lines_n:]
+            text = "\n".join(buf_lines) if buf_lines else "(ยังไม่มี Log ใหม่ — ลองกดใช้งานหน้าเว็บแล้วรีเฟรช)"
+            self._send_json(200, {
+                "ok": True,
+                "action": "logs",
+                "command": "cd /opt/thebeast && docker compose logs -f thebeast",
+                "count": len(buf_lines),
+                "output": text,
+            })
+            return
+
+        # Default: live status report
+        in_docker = os.path.exists("/.dockerenv")
+        uptime_sec = int(time.time() - SERVER_START_TS)
+        uptime_str = _format_uptime(uptime_sec)
+        rss_mb = _get_memory_rss_mb()
+        lan_ips = get_lan_ips()
+        upstream = _check_upstream_health(self.target_base)
+        taste = load_taste_store()
+        total_plays = sum(int(t.get("plays") or 0) for t in (taste.get("tracks") or {}).values())
+        docker_ps = _get_docker_containers_summary()
+        has_docker_sock = os.path.exists("/var/run/docker.sock")
+
+        lines = [
+            "$ cd /opt/thebeast && docker compose ps",
+            "─" * 58,
+            f"  Status        : Up & Healthy ({uptime_str})",
+            f"  Runtime       : {'Docker Container' if in_docker else 'Host Python Process'} ({socket.gethostname()})",
+            f"  Build Version : {BUILD_SHA}" + (f" ({BUILD_TIME})" if BUILD_TIME else ""),
+            f"  OS / Python   : {platform.system()} {platform.machine()} · Python {platform.python_version()}",
+            f"  Memory (RSS)  : {f'{rss_mb} MB' if rss_mb is not None else 'N/A'}",
+            f"  Listen Port   : :{self.server_port}  (" + ", ".join(f"http://{ip}:{self.server_port}" for ip in lan_ips) + ")",
+            f"  Music Server  : {self.target_base}  →  " + (
+                f"ONLINE (HTTP {upstream['status']}, {upstream['latencyMs']} ms)"
+                if upstream.get("online")
+                else f"OFFLINE ({upstream.get('error', 'unreachable')})"
+            ),
+            f"  Data Dir      : {DATA_DIR}  (AI Taste: {total_plays} plays, {len(taste.get('artists') or {})} artists, {len(taste.get('genres') or {})} genres)",
+        ]
+        if docker_ps is not None:
+            lines.append("─" * 58)
+            lines.append("  NAME                 STATE      STATUS                         IMAGE")
+            for c in docker_ps:
+                lines.append(f"  {c['name']:<20} {c['state']:<10} {c['status']:<30} {c['image']}")
+        else:
+            lines.append("─" * 58)
+            lines.append("  Auto-Update   : Watchtower (ตรวจสอบเวอร์ชันใหม่จาก GHCR ทุก 5 นาที)")
+
+        self._send_json(200, {
+            "ok": True,
+            "action": "status",
+            "command": "cd /opt/thebeast && docker compose ps",
+            "inDocker": in_docker,
+            "hasDockerSock": has_docker_sock,
+            "uptime": uptime_str,
+            "buildSha": BUILD_SHA,
+            "buildTime": BUILD_TIME,
+            "memoryMb": rss_mb,
+            "upstream": upstream,
+            "containers": docker_ps,
+            "output": "\n".join(lines),
+        })
+
+    def _handle_server_ops_post(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            raw = self.rfile.read(min(length, 65536)) if length > 0 else b"{}"
+            body = json.loads(raw.decode("utf-8", errors="replace"))
+        except Exception as exc:
+            self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            return
+
+        action = (body.get("action") or "").strip().lower()
+        in_docker = os.path.exists("/.dockerenv")
+        has_docker_sock = os.path.exists("/var/run/docker.sock")
+
+        if action == "update":
+            append_server_log("[ServerOps] Checking GitHub latest release / update status")
+            CHARTS_CACHE.clear()
+            lines = [
+                "$ cd /opt/thebeast && docker compose pull && docker compose up -d thebeast",
+                "─" * 58,
+                f"  Running Build : {BUILD_SHA}" + (f" ({BUILD_TIME})" if BUILD_TIME else ""),
+            ]
+            gh = None
+            try:
+                gh = _check_github_latest_commit()
+                lines.append(f"  GitHub Latest : {gh['sha']} — {gh['message']}")
+                if gh.get("date"):
+                    lines.append(f"  Committed At  : {gh['date']}")
+                cur_short = BUILD_SHA.replace("sha-", "")[:7]
+                if cur_short and cur_short != "local" and gh["sha"] and cur_short == gh["sha"]:
+                    lines.append("  Result        : ✅ เซิร์ฟเวอร์รันเวอร์ชันล่าสุดตรงกับ GitHub แล้ว!")
+                elif cur_short == "local":
+                    lines.append("  Result        : ℹ️ รันแบบ Local (ไม่ใช่ Docker Image) — ใช้ git pull เพื่ออัปเดต")
+                else:
+                    lines.append("  Result        : 🆕 พบเวอร์ชันใหม่บน GitHub! Watchtower จะดึงมาอัปเดตอัตโนมัติภายใน ~5 นาที")
+                    lines.append("                  หรือรันคำสั่งด้านบนใน Terminal ของ Ubuntu เพื่อบังคับอัปเดตทันที")
+            except Exception as exc:
+                lines.append(f"  GitHub Check  : ⚠️ ตรวจสอบ GitHub ไม่สำเร็จ ({exc})")
+                lines.append("  Tip           : รันคำสั่งด้านบนบน Ubuntu Server เพื่อบังคับอัปเดตทันที")
+
+            self._send_json(200, {
+                "ok": True,
+                "action": "update",
+                "command": "cd /opt/thebeast && docker compose pull && docker compose up -d thebeast",
+                "currentSha": BUILD_SHA,
+                "github": gh,
+                "output": "\n".join(lines),
+            })
+            return
+
+        if action == "restart":
+            append_server_log("[ServerOps] Server restart requested via Web Admin")
+            self._send_json(200, {
+                "ok": True,
+                "action": "restart",
+                "command": "cd /opt/thebeast && docker compose restart thebeast",
+                "output": (
+                    "$ cd /opt/thebeast && docker compose restart thebeast\n"
+                    "──────────────────────────────────────────────────────────\n"
+                    "  กำลังสั่งรีสตาร์ทเซิร์ฟเวอร์ TheBeast…\n"
+                    "  (บน Docker ระบบ restart: unless-stopped จะเปิดกลับมาอัตโนมัติใน ~2–3 วินาที)"
+                ),
+            })
+            httpd_srv = HTTPD_REF.get("server")
+            if httpd_srv is not None:
+                def _delayed_restart():
+                    time.sleep(0.6)
+                    httpd_srv.shutdown()
+                threading.Thread(target=_delayed_restart, daemon=True).start()
+            return
+
+        if action == "stop":
+            append_server_log("[ServerOps] Server stop requested via Web Admin")
+            if in_docker and has_docker_sock:
+                cid = socket.gethostname()
+                self._send_json(200, {
+                    "ok": True,
+                    "action": "stop",
+                    "stopped": True,
+                    "command": "cd /opt/thebeast && docker compose down",
+                    "output": (
+                        "$ cd /opt/thebeast && docker compose down\n"
+                        "──────────────────────────────────────────────────────────\n"
+                        f"  กำลังหยุดคอนเทนเนอร์ {cid} ผ่าน Docker Engine…"
+                    ),
+                })
+                def _delayed_docker_stop():
+                    time.sleep(0.5)
+                    _docker_unix_request("POST", f"/containers/{cid}/stop?t=3")
+                threading.Thread(target=_delayed_docker_stop, daemon=True).start()
+                return
+
+            self._send_json(200, {
+                "ok": True,
+                "action": "stop",
+                "stopped": False,
+                "command": "cd /opt/thebeast && docker compose down",
+                "output": (
+                    "$ cd /opt/thebeast && docker compose down\n"
+                    "──────────────────────────────────────────────────────────\n"
+                    "  ℹ️ คอนเทนเนอร์ไม่ได้ mount /var/run/docker.sock เพื่อความปลอดภัย\n"
+                    "  หากต้องการหยุดระบบถาวร กรุณาคัดลอกคำสั่งด้านบนไปรันบนเครื่อง Ubuntu:\n"
+                    "    cd /opt/thebeast && docker compose down\n"
+                    "  (หรือกดปุ่ม 'รีสตาร์ทเซิร์ฟเวอร์' หากต้องการรีเฟรชการทำงานของเซิร์ฟเวอร์)"
+                ),
+            })
+            return
+
+        self._send_json(400, {"error": f"Unknown server-ops action: {action}"})
 
     def _handle_info(self):
         lan_ips = get_lan_ips()
@@ -789,8 +1120,12 @@ def main():
     ThreadingHTTPServer.allow_reuse_address = True
     httpd = ThreadingHTTPServer((args.host, args.port), TheBeastHandler)
     httpd.daemon_threads = True
+    HTTPD_REF["server"] = httpd
 
     lan_ips = get_lan_ips()
+    append_server_log(
+        f"Server started on :{args.port} | Target={TheBeastHandler.target_base} | Build={BUILD_SHA} | DataDir={DATA_DIR}"
+    )
     print("=" * 60, flush=True)
     print("  TheBeast Web — Modern Hi-Fi Controller", flush=True)
     print("=" * 60, flush=True)

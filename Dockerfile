@@ -2,11 +2,16 @@
 # Zero external dependencies (~50 MB image)
 FROM python:3.12-alpine
 
+ARG BUILD_SHA=local
+ARG BUILD_TIME=""
+
 ENV TZ=Asia/Bangkok \
     PYTHONUNBUFFERED=1 \
     THEBEAST_PORT=8080 \
     THEBEAST_TARGET=http://10.116.1.200 \
-    THEBEAST_DATA_DIR=/app/data
+    THEBEAST_DATA_DIR=/app/data \
+    THEBEAST_BUILD_SHA=${BUILD_SHA} \
+    THEBEAST_BUILD_TIME=${BUILD_TIME}
 
 RUN apk add --no-cache tzdata ca-certificates \
   && mkdir -p /app/data

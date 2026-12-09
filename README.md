@@ -21,6 +21,7 @@
 
 #### ติดตั้งครั้งเดียวจบด้วยสคริปต์อัตโนมัติ
 ```bash
+sudo mkdir -p /opt/thebeast && sudo chown "$USER:$USER" /opt/thebeast
 git clone https://github.com/joesk121/TheBeast.git /opt/thebeast
 cd /opt/thebeast
 sudo bash scripts/setup-ubuntu-server.sh

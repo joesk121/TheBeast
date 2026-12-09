@@ -3963,7 +3963,230 @@
     }
   }
 
-  // --- Task Manager & Library Rescan ---
+  // --- Task Manager & Library Rescan + Server Operations Console ---
+  let serverOpsLogTimer = null;
+
+  function stopServerOpsLogPolling() {
+    if (serverOpsLogTimer) {
+      clearInterval(serverOpsLogTimer);
+      serverOpsLogTimer = null;
+    }
+  }
+
+  async function runServerOpsAction(action, { silent = false } = {}) {
+    const outEl = $('serverOpsOutput');
+    const titleEl = $('serverOpsConsoleTitle');
+    const liveBadge = $('serverOpsLiveBadge');
+    const liveBtn = $('btnOpsToggleLive');
+    if (!outEl) return;
+
+    if (!useProxy) {
+      outEl.textContent = '⚠️ ฟีเจอร์นี้ต้องรันผ่าน server.py (หรือ Docker Container บน Ubuntu Server)';
+      return;
+    }
+
+    if (action !== 'logs') {
+      stopServerOpsLogPolling();
+      if (liveBadge) liveBadge.classList.add('hidden');
+      if (liveBtn) liveBtn.classList.add('hidden');
+    }
+
+    const labels = {
+      status: 'สถานะระบบ (docker compose ps)',
+      logs: 'Log สด (docker compose logs -f thebeast)',
+      update: 'ตรวจสอบและอัปเดตเวอร์ชันจาก GitHub',
+      restart: 'รีสตาร์ทเซิร์ฟเวอร์ TheBeast',
+      stop: 'หยุดระบบ (docker compose down)',
+    };
+    if (titleEl) titleEl.textContent = labels[action] || action;
+    if (!silent) outEl.textContent = 'กำลังรันคำสั่ง…';
+
+    try {
+      let resp;
+      if (action === 'status' || action === 'logs') {
+        resp = await fetch(`/api/server-ops?action=${encodeURIComponent(action)}`, { cache: 'no-store' });
+      } else {
+        resp = await fetch('/api/server-ops', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action }),
+        });
+      }
+      const data = await resp.json();
+      if (!resp.ok) {
+        outEl.textContent = `❌ เกิดข้อผิดพลาด: ${data.error || resp.status}`;
+        return;
+      }
+      outEl.textContent = data.output || JSON.stringify(data, null, 2);
+      if (action === 'logs') {
+        outEl.scrollTop = outEl.scrollHeight;
+        if (liveBadge) liveBadge.classList.remove('hidden');
+        if (liveBtn) {
+          liveBtn.classList.remove('hidden');
+          liveBtn.textContent = serverOpsLogTimer ? '⏸ หยุดสด' : '▶ ดูสดอัตโนมัติ';
+        }
+      }
+      if (action === 'restart') {
+        showToast('กำลังรีสตาร์ทเซิร์ฟเวอร์… จะเชื่อมต่อใหม่ใน 3 วินาที');
+        setTimeout(() => {
+          if (currentRootView === 'tasks') runServerOpsAction('status');
+        }, 3500);
+      }
+    } catch (err) {
+      outEl.textContent = `❌ เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ: ${err.message}`;
+    }
+  }
+
+  function renderServerOpsCardHtml() {
+    const cmds = [
+      {
+        key: 'status',
+        label: 'ดูสถานะ',
+        cmd: 'cd /opt/thebeast && docker compose ps',
+        btnText: '▶ ดูสถานะ',
+        btnCls: 'btn-primary',
+      },
+      {
+        key: 'logs',
+        label: 'ดู Log สด',
+        cmd: 'cd /opt/thebeast && docker compose logs -f thebeast',
+        btnText: '▶ ดู Log สด',
+        btnCls: 'btn-secondary',
+      },
+      {
+        key: 'update',
+        label: 'บังคับอัปเดตทันที',
+        cmd: 'cd /opt/thebeast && docker compose pull && docker compose up -d thebeast',
+        btnText: '▶ เช็ก/อัปเดต',
+        btnCls: 'btn-secondary',
+      },
+      {
+        key: 'stop',
+        label: 'หยุดระบบ',
+        cmd: 'cd /opt/thebeast && docker compose down',
+        btnText: '⏹ หยุดระบบ',
+        btnCls: 'btn-danger',
+      },
+    ];
+
+    return `
+      <div class="admin-card">
+        <div class="admin-card-head">
+          <div>
+            <h2>คำสั่งดูแลระบบ (TheBeast Server / Docker)</h2>
+            <div class="admin-card-sub">กดเพื่อรันดูสถานะ, ดู Log สด, เช็กอัปเดตจาก GitHub หรือคัดลอกคำสั่งไปรันบน Ubuntu Server</div>
+          </div>
+          <button class="btn-secondary" id="btnOpsRestartTop" title="รีสตาร์ทคอนเทนเนอร์ TheBeast">🔄 รีสตาร์ท</button>
+        </div>
+
+        <div class="ops-cmd-list">
+          ${cmds.map((c) => `
+            <div class="ops-cmd-row">
+              <div class="ops-cmd-info">
+                <div class="ops-cmd-label">${escHtml(c.label)}</div>
+                <div class="ops-cmd-code">${escHtml(c.cmd)}</div>
+              </div>
+              <div class="ops-cmd-actions">
+                <button class="${c.btnCls}" data-ops-run="${escHtml(c.key)}" style="height:32px;padding:0 12px;font-size:12.5px;">${escHtml(c.btnText)}</button>
+                <button class="mini-action-btn" data-ops-copy="${escHtml(c.cmd)}" title="คัดลอกคำสั่ง">📋 คัดลอก</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="ops-console-wrap">
+          <div class="ops-console-head">
+            <span class="ops-console-title">
+              <span class="ops-live-dot hidden" id="serverOpsLiveBadge"></span>
+              <span id="serverOpsConsoleTitle">สถานะระบบ (docker compose ps)</span>
+            </span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="mini-action-btn hidden" id="btnOpsToggleLive">⏸ หยุดสด</button>
+              <button class="mini-action-btn" id="btnOpsCopyOutput">📋 คัดลอกผลลัพธ์</button>
+            </div>
+          </div>
+          <pre class="ops-console-pre" id="serverOpsOutput">กำลังตรวจสอบสถานะเซิร์ฟเวอร์…</pre>
+        </div>
+      </div>
+    `;
+  }
+
+  function wireServerOpsEvents() {
+    document.querySelectorAll('[data-ops-copy]').forEach((btn) => {
+      btn.onclick = () => copyTextToClipboard(btn.dataset.opsCopy, 'คำสั่ง');
+    });
+
+    document.querySelectorAll('[data-ops-run]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.opsRun;
+        if (key === 'logs') {
+          stopServerOpsLogPolling();
+          serverOpsLogTimer = setInterval(() => {
+            if (currentRootView !== 'tasks') {
+              stopServerOpsLogPolling();
+              return;
+            }
+            runServerOpsAction('logs', { silent: true });
+          }, 3000);
+          runServerOpsAction('logs');
+          return;
+        }
+        if (key === 'stop') {
+          confirmDelete(
+            'ยืนยันหยุดระบบ TheBeast Server?',
+            'คำสั่งหยุดระบบ (docker compose down) จะปิดหน้าเว็บ TheBeast จนกว่าจะสั่งเปิดใหม่บนเครื่อง Ubuntu — ต้องการดำเนินการต่อหรือไม่?',
+            () => runServerOpsAction('stop')
+          );
+          return;
+        }
+        runServerOpsAction(key);
+      };
+    });
+
+    const restartBtn = $('btnOpsRestartTop');
+    if (restartBtn) {
+      restartBtn.onclick = () => {
+        confirmDelete(
+          'รีสตาร์ท TheBeast Server?',
+          'ระบบจะหยุดชั่วคราว ~2–3 วินาทีแล้วเปิดกลับมาใหม่อัตโนมัติ (ไม่กระทบเพลงที่กำลังเล่นบน Audio1)',
+          () => runServerOpsAction('restart')
+        );
+      };
+    }
+
+    const liveBtn = $('btnOpsToggleLive');
+    if (liveBtn) {
+      liveBtn.onclick = () => {
+        if (serverOpsLogTimer) {
+          stopServerOpsLogPolling();
+          liveBtn.textContent = '▶ ดูสดอัตโนมัติ';
+          const badge = $('serverOpsLiveBadge');
+          if (badge) badge.classList.add('hidden');
+        } else {
+          serverOpsLogTimer = setInterval(() => {
+            if (currentRootView !== 'tasks') {
+              stopServerOpsLogPolling();
+              return;
+            }
+            runServerOpsAction('logs', { silent: true });
+          }, 3000);
+          liveBtn.textContent = '⏸ หยุดสด';
+          const badge = $('serverOpsLiveBadge');
+          if (badge) badge.classList.remove('hidden');
+          runServerOpsAction('logs', { silent: true });
+        }
+      };
+    }
+
+    const copyOutBtn = $('btnOpsCopyOutput');
+    if (copyOutBtn) {
+      copyOutBtn.onclick = () => {
+        const txt = $('serverOpsOutput')?.textContent || '';
+        copyTextToClipboard(txt, 'ผลลัพธ์');
+      };
+    }
+  }
+
   async function sendTaskCmd(taskName, cmd, label) {
     try {
       const confirmed = taskName === 'cd' ? '&confirmed=true' : '';
@@ -3979,13 +4202,17 @@
 
   async function loadTasksView() {
     const seq = ++loadSeq;
+    stopServerOpsLogPolling();
     showLoading('กำลังโหลดรายการงานระบบ…');
+
+    let tasks = [];
+    let taskErr = '';
     try {
       const xml = await apiFetchText('/shared/taskmanager.php', { method: 'POST' });
       if (seq !== loadSeq) return;
       const doc = parseXmlDoc(xml);
 
-      const tasks = Array.from(doc.querySelectorAll('task')).map((t) => {
+      tasks = Array.from(doc.querySelectorAll('task')).map((t) => {
         const attr = (n) => t.getAttribute(n) || t.querySelector(n)?.textContent?.trim() || '';
         const actions = Array.from(t.querySelectorAll('action, button, cmd')).map((a) => ({
           cmd: a.getAttribute('cmd') || a.getAttribute('name') || a.getAttribute('value') || a.textContent.trim(),
@@ -4000,82 +4227,91 @@
           actions,
         };
       });
-
-      el.contentRoot.innerHTML = `
-        <div class="admin-stack">
-          <div class="admin-card">
-            <div class="admin-card-head">
-              <div>
-                <h2>คำสั่งด่วนสำหรับจัดการคลังเพลง</h2>
-                <div class="admin-card-sub">ใช้สแกนเพลงใหม่หรืออัปเดตปกอัลบั้มบนเครื่อง Audio1</div>
-              </div>
-              <button class="btn-secondary" id="btnRefreshTasks">รีเฟรชสถานะ</button>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button class="btn-primary" id="btnQuickScan">สแกนคลังเพลงใหม่ (Consistency Check)</button>
-              <button class="btn-secondary" id="btnQuickArtLookup">ค้นหาปกอัลบั้มอัตโนมัติ</button>
-              <button class="btn-secondary" id="btnQuickArtCache">สร้างแคชปกอัลบั้มใหม่</button>
-            </div>
-          </div>
-
-          <div class="admin-card">
-            <div class="admin-card-head">
-              <h2>รายการงานพื้นหลัง (Task Manager)</h2>
-              <span class="admin-card-sub">${tasks.length} งาน</span>
-            </div>
-            <div class="task-list" id="taskListRoot"></div>
-          </div>
-        </div>
-      `;
-
-      $('btnRefreshTasks').onclick = () => loadTasksView();
-      $('btnQuickScan').onclick = () => sendTaskCmd('consistency', 'start', 'Consistency Check');
-      $('btnQuickArtLookup').onclick = () => sendTaskCmd('mediaart', 'start', 'Cover Art Lookup');
-      $('btnQuickArtCache').onclick = () => sendTaskCmd('imagecache', 'start', 'Cover Art Caching');
-
-      const root = $('taskListRoot');
-      if (tasks.length === 0) {
-        root.innerHTML = `<div class="state-box"><p>ไม่พบรายการ Task จากเซิร์ฟเวอร์</p></div>`;
-        return;
-      }
-
-      tasks.forEach((task) => {
-        const card = document.createElement('div');
-        card.className = 'task-item';
-        const pillClass = task.running ? 'uploading' : 'pending';
-        card.innerHTML = `
-          <div class="task-info">
-            <div class="task-name">
-              <span>${escHtml(task.display)}</span>
-              ${task.status ? `<span class="status-pill ${pillClass}">${escHtml(task.status)}</span>` : ''}
-            </div>
-            ${task.description ? `<div class="task-desc">${escHtml(task.description)}</div>` : ''}
-          </div>
-          <div class="task-actions"></div>
-        `;
-        const actWrap = card.querySelector('.task-actions');
-        const cmds = task.actions.length
-          ? task.actions
-          : task.name
-            ? [
-                { cmd: 'start', display: 'เริ่มทำงาน' },
-                { cmd: 'stop', display: 'หยุด' },
-              ]
-            : [];
-        cmds.forEach((a) => {
-          if (!a.cmd) return;
-          const b = document.createElement('button');
-          b.className = a.cmd === 'start' ? 'btn-secondary' : 'mini-action-btn';
-          b.textContent = a.display;
-          b.onclick = () => sendTaskCmd(task.name, a.cmd, task.display);
-          actWrap.appendChild(b);
-        });
-        root.appendChild(card);
-      });
     } catch (err) {
       if (seq !== loadSeq) return;
-      showError(err.message);
+      taskErr = err.message;
     }
+
+    el.contentRoot.innerHTML = `
+      <div class="admin-stack">
+        ${renderServerOpsCardHtml()}
+
+        <div class="admin-card">
+          <div class="admin-card-head">
+            <div>
+              <h2>คำสั่งด่วนสำหรับจัดการคลังเพลง</h2>
+              <div class="admin-card-sub">ใช้สแกนเพลงใหม่หรืออัปเดตปกอัลบั้มบนเครื่อง Audio1</div>
+            </div>
+            <button class="btn-secondary" id="btnRefreshTasks">รีเฟรชสถานะ</button>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="btn-primary" id="btnQuickScan">สแกนคลังเพลงใหม่ (Consistency Check)</button>
+            <button class="btn-secondary" id="btnQuickArtLookup">ค้นหาปกอัลบั้มอัตโนมัติ</button>
+            <button class="btn-secondary" id="btnQuickArtCache">สร้างแคชปกอัลบั้มใหม่</button>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <div class="admin-card-head">
+            <h2>รายการงานพื้นหลัง (Task Manager)</h2>
+            <span class="admin-card-sub">${tasks.length} งาน</span>
+          </div>
+          <div class="task-list" id="taskListRoot"></div>
+        </div>
+      </div>
+    `;
+
+    wireServerOpsEvents();
+    runServerOpsAction('status');
+
+    $('btnRefreshTasks').onclick = () => loadTasksView();
+    $('btnQuickScan').onclick = () => sendTaskCmd('consistency', 'start', 'Consistency Check');
+    $('btnQuickArtLookup').onclick = () => sendTaskCmd('mediaart', 'start', 'Cover Art Lookup');
+    $('btnQuickArtCache').onclick = () => sendTaskCmd('imagecache', 'start', 'Cover Art Caching');
+
+    const root = $('taskListRoot');
+    if (taskErr) {
+      root.innerHTML = `<div class="state-box"><p>ไม่สามารถดึงรายการ Task จาก Audio1: ${escHtml(taskErr)}</p></div>`;
+      return;
+    }
+    if (tasks.length === 0) {
+      root.innerHTML = `<div class="state-box"><p>ไม่พบรายการ Task จากเซิร์ฟเวอร์</p></div>`;
+      return;
+    }
+
+    tasks.forEach((task) => {
+      const card = document.createElement('div');
+      card.className = 'task-item';
+      const pillClass = task.running ? 'uploading' : 'pending';
+      card.innerHTML = `
+        <div class="task-info">
+          <div class="task-name">
+            <span>${escHtml(task.display)}</span>
+            ${task.status ? `<span class="status-pill ${pillClass}">${escHtml(task.status)}</span>` : ''}
+          </div>
+          ${task.description ? `<div class="task-desc">${escHtml(task.description)}</div>` : ''}
+        </div>
+        <div class="task-actions"></div>
+      `;
+      const actWrap = card.querySelector('.task-actions');
+      const cmds = task.actions.length
+        ? task.actions
+        : task.name
+          ? [
+              { cmd: 'start', display: 'เริ่มทำงาน' },
+              { cmd: 'stop', display: 'หยุด' },
+            ]
+          : [];
+      cmds.forEach((a) => {
+        if (!a.cmd) return;
+        const b = document.createElement('button');
+        b.className = a.cmd === 'start' ? 'btn-secondary' : 'mini-action-btn';
+        b.textContent = a.display;
+        b.onclick = () => sendTaskCmd(task.name, a.cmd, task.display);
+        actWrap.appendChild(b);
+      });
+      root.appendChild(card);
+    });
   }
 
   // --- Metadata Editing (/shared/mediaedit.php) ---
