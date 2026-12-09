@@ -1,0 +1,17 @@
+{
+  "name": "The Beast — Audio1 Controller",
+  "short_name": "The Beast",
+  "description": "Modern Hi-Fi Web Controller for ReQuest Audio1 Music Server",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090a0e",
+  "theme_color": "#0c0e14",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

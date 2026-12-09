@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0e14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="The Beast" />
+  <title>The Beast — Hi-Fi Music Controller</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css?v=20261209d" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop / Tablet Sidebar -->
+    <aside class="sidebar" aria-label="Library navigation">
+      <div class="brand">
+        <img src="icon.svg" alt="" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-title" id="brandTitle">The Beast</div>
+          <div class="brand-sub" id="sidebarStatus">
+            <span class="status-dot" id="connDot"></span>
+            <span id="connText">Connecting…</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-section">
+        <div class="nav-label">LIBRARY</div>
+        <button class="nav-item active" data-view="albums">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>อัลบั้ม</span>
+        </button>
+        <button class="nav-item" data-view="recent_added">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>เพิ่มล่าสุด</span>
+        </button>
+        <button class="nav-item" data-view="recent_played">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+          <span>เล่นล่าสุด</span>
+        </button>
+        <button class="nav-item" data-view="artists">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M21 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>ศิลปิน</span>
+        </button>
+        <button class="nav-item" data-view="tracks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span>เพลงทั้งหมด</span>
+        </button>
+        <button class="nav-item" data-view="playlists">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><polygon points="16,12 22,15.5 16,19" fill="currentColor" stroke="none"/></svg>
+          <span>เพลย์ลิสต์</span>
+        </button>
+        <button class="nav-item" data-view="genres">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>
+          <span>แนวเพลง</span>
+        </button>
+
+        <div class="nav-label" style="margin-top:10px;">หลังบ้าน (ADMIN)</div>
+        <button class="nav-item" data-view="upload">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>นำเข้าเพลง</span>
+          <span class="nav-badge hidden" id="sideUploadBadge">0</span>
+        </button>
+        <button class="nav-item" data-view="all_tracks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          <span>เพลงทั้งหมด (แก้ไข)</span>
+        </button>
+        <button class="nav-item" data-view="system">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span>สถานะระบบ</span>
+        </button>
+        <button class="nav-item" data-view="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>สแกน &amp; งานระบบ</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="nav-item" id="btnOpenQueueSide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
+          <span>คิวเพลง (Queue)</span>
+          <span class="nav-badge" id="sideQueueBadge">0</span>
+        </button>
+        <button class="nav-item" id="btnOpenSettingsSide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+          <span>ตั้งค่า &amp; LAN</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn hidden" id="btnBack" title="ย้อนกลับ" aria-label="ย้อนกลับ">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <div class="title-wrap">
+            <h1 class="view-title" id="viewTitle">อัลบั้ม</h1>
+            <span class="view-count" id="viewCount"></span>
+          </div>
+        </div>
+
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="searchInput" placeholder="ค้นหาอัลบั้ม, ศิลปิน, เพลง…" autocomplete="off" />
+          <button class="search-clear hidden" id="btnClearSearch" aria-label="ล้างคำค้นหา">×</button>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="output-switch" id="outputSwitch" role="group" aria-label="เลือกเครื่องที่เล่นเพลง">
+            <button class="out-btn active" data-output="room" title="เล่นออกเครื่องเสียงห้องเพลง (Music Room)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="2" width="16" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6" stroke-width="2.5"/></svg>
+              <span>Music Room</span>
+            </button>
+            <button class="out-btn" data-output="browser" title="เล่นเสียงออกเครื่องที่เปิดเว็บนี้อยู่ (This Browser)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              <span>This Browser</span>
+            </button>
+          </div>
+          <select id="sortSelect" class="select-control hidden" aria-label="เรียงลำดับ">
+            <option value="artist">เรียงตามศิลปิน</option>
+            <option value="album">เรียงตามชื่ออัลบั้ม</option>
+          </select>
+          <div class="view-switch hidden" id="viewModeSwitch" role="group" aria-label="รูปแบบการแสดงผล">
+            <button class="view-btn active" data-mode="icon" title="มุมมองไอคอน (Icon / Grid)" aria-label="มุมมองไอคอน">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              <span>Icon</span>
+            </button>
+            <button class="view-btn" data-mode="list" title="มุมมองรายการ (List)" aria-label="มุมมองรายการ">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
+              <span>List</span>
+            </button>
+          </div>
+          <button class="icon-btn mobile-only" id="btnOpenUploadTop" title="นำเข้าเพลง" aria-label="นำเข้าเพลง">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </button>
+          <button class="icon-btn mobile-only" id="btnOpenSettingsTop" title="ตั้งค่า & LAN" aria-label="ตั้งค่า">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- A-Z Quick Jump Strip -->
+      <div class="alpha-bar hidden" id="alphaBar" role="toolbar" aria-label="ตัวกรองตัวอักษร"></div>
+
+      <!-- Scrollable Content -->
+      <div class="content-scroll" id="contentScroll">
+        <div id="contentRoot"></div>
+        <div id="loadMoreWrap" class="load-more-wrap hidden">
+          <button class="btn-secondary" id="btnLoadMore">โหลดเพิ่มเติม</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button class="mnav-item active" data-view="albums">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>อัลบั้ม</span>
+    </button>
+    <button class="mnav-item" data-view="artists">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/></svg>
+      <span>ศิลปิน</span>
+    </button>
+    <button class="mnav-item" data-view="tracks">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      <span>เพลง</span>
+    </button>
+    <button class="mnav-item" data-view="playlists">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><polygon points="16,12 22,15.5 16,19" fill="currentColor" stroke="none"/></svg>
+      <span>เพลย์ลิสต์</span>
+    </button>
+    <button class="mnav-item" id="btnMobileMore">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/></svg>
+      <span>เพิ่มเติม</span>
+    </button>
+  </nav>
+
+  <!-- Floating Row Action Popover Menu -->
+  <div class="row-menu hidden" id="rowActionMenu" role="menu"></div>
+
+  <!-- Mobile More Menu Sheet (Genres, Recent, Admin) -->
+  <div class="modal-backdrop hidden" id="mobileMoreModal">
+    <div class="settings-card" style="width:min(380px,100%);">
+      <div class="drawer-header">
+        <h2>เมนูเพิ่มเติม &amp; หลังบ้าน</h2>
+        <button class="icon-btn" id="btnCloseMobileMore" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body" style="gap:6px;">
+        <button class="nav-item mobile-sheet-nav" data-view="recent_added"><span>เพิ่มล่าสุด</span></button>
+        <button class="nav-item mobile-sheet-nav" data-view="recent_played"><span>เล่นล่าสุด</span></button>
+        <button class="nav-item mobile-sheet-nav" data-view="genres"><span>แนวเพลง</span></button>
+        <div class="nav-label" style="margin-top:6px;">หลังบ้าน (ADMIN)</div>
+        <button class="nav-item mobile-sheet-nav" data-view="upload"><span>นำเข้าเพลง (HTML5)</span></button>
+        <button class="nav-item mobile-sheet-nav" data-view="all_tracks"><span>เพลงทั้งหมด (แก้ไข &amp; จัดเรียง)</span></button>
+        <button class="nav-item mobile-sheet-nav" data-view="system"><span>สถานะระบบ &amp; พื้นที่จัดเก็บ</span></button>
+        <button class="nav-item mobile-sheet-nav" data-view="tasks"><span>สแกนคลังเพลง &amp; งานระบบ</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Now Playing Console -->
+  <footer class="player-bar" id="playerBar">
+    <div class="player-track" id="playerExpandTrigger" role="button" tabindex="0" title="คลิกเพื่อกลับไปยังหน้าเลือกเพลงที่กำลังเล่น">
+      <div class="player-art-wrap">
+        <img id="npArt" class="player-art" alt="" src="" />
+        <div class="art-fallback" id="npArtFallback">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+        </div>
+      </div>
+      <div class="player-meta">
+        <div class="player-title" id="npTitle">ไม่ได้เล่นเพลง</div>
+        <div class="player-sub" id="npSub">เลือกเพลงจากคลังด้านบนเพื่อเริ่มเล่น</div>
+        <div class="signal-badge hidden" id="npSignal"></div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="transport-row">
+        <button class="ctrl-btn sm" id="btnShuffle" title="Shuffle" aria-label="Shuffle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button class="ctrl-btn" id="btnPrev" title="เพลงก่อนหน้า" aria-label="เพลงก่อนหน้า">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button class="ctrl-btn play-main" id="btnPlayPause" title="เล่น / หยุดชั่วคราว" aria-label="เล่นหรือหยุดชั่วคราว">
+          <svg id="iconPlay" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+          <svg id="iconPause" class="hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        </button>
+        <button class="ctrl-btn" id="btnNext" title="เพลงถัดไป" aria-label="เพลงถัดไป">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zm-10 0l8.5 6L6 18z"/></svg>
+        </button>
+        <button class="ctrl-btn sm" id="btnRepeat" title="Repeat" aria-label="Repeat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        </button>
+      </div>
+      <div class="seek-row">
+        <span class="time-label" id="npElapsed">0:00</span>
+        <input type="range" id="seekSlider" class="range-slider" min="0" max="100" value="0" aria-label="ตำแหน่งเวลาเพลง" />
+        <span class="time-label" id="npTotal">0:00</span>
+      </div>
+    </div>
+
+    <div class="player-right">
+      <button class="ctrl-btn sm" id="btnExpandNpBar" title="ขยายหน้าต่าง Now Playing เต็มจอ" aria-label="ขยายหน้าต่าง Now Playing">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+      <button class="ctrl-btn sm" id="btnOpenQueueBar" title="คิวเพลง (Queue)" aria-label="เปิดคิวเพลง">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
+      </button>
+      <div class="vol-group">
+        <button class="ctrl-btn sm" id="btnMute" title="ปิด/เปิดเสียง" aria-label="ปิดหรือเปิดเสียง">
+          <svg id="iconVol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg id="iconMute" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
+        <input type="range" id="volSlider" class="range-slider vol-slider" min="0" max="100" value="100" aria-label="ระดับเสียง" />
+        <span class="vol-val" id="volValue">100</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Slide-over Queue Drawer -->
+  <div class="drawer-backdrop hidden" id="queueBackdrop"></div>
+  <aside class="queue-drawer hidden" id="queueDrawer" aria-label="Now Playing Queue">
+    <div class="drawer-header">
+      <div>
+        <h2 id="queueHeaderTitle">คิวเพลง (Music Room)</h2>
+        <span class="drawer-sub" id="queueCountText">0 เพลง</span>
+      </div>
+      <div class="drawer-actions">
+        <button class="mini-action-btn btn-clear-q" id="btnClearQueue" title="ล้างคิวเพลงออกทั้งหมด">ล้างคิว</button>
+        <button class="icon-btn" id="btnRefreshQueue" title="รีเฟรชคิว" aria-label="รีเฟรชคิว">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+        <button class="icon-btn" id="btnCloseQueue" title="ปิด" aria-label="ปิดคิวเพลง">×</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="queueList"></div>
+  </aside>
+
+  <!-- Expanded Now Playing Modal (iPad / Mobile / Fullscreen focus) -->
+  <div class="modal-backdrop hidden" id="npModal">
+    <div class="np-modal-card">
+      <div class="np-modal-top">
+        <span class="np-modal-zone" id="modalZoneLabel">NOW PLAYING · MUSIC ROOM</span>
+        <button class="icon-btn" id="btnCloseNpModal" aria-label="ปิด">×</button>
+      </div>
+      <div class="np-modal-art-wrap">
+        <img id="modalArt" class="np-modal-art" alt="" src="" />
+        <div class="art-fallback lg" id="modalArtFallback">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+        </div>
+      </div>
+      <div class="np-modal-info">
+        <h2 id="modalTitle">ไม่ได้เล่นเพลง</h2>
+        <p id="modalArtist">—</p>
+        <p class="muted" id="modalAlbum">—</p>
+        <div class="signal-badge hidden" id="modalSignal"></div>
+      </div>
+      <div class="np-modal-seek">
+        <input type="range" id="modalSeek" class="range-slider" min="0" max="100" value="0" />
+        <div class="np-modal-times">
+          <span id="modalElapsed">0:00</span>
+          <span id="modalTotal">0:00</span>
+        </div>
+      </div>
+      <div class="np-modal-controls">
+        <button class="ctrl-btn" id="mBtnShuffle" title="Shuffle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button class="ctrl-btn lg" id="mBtnPrev" title="เพลงก่อนหน้า">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button class="ctrl-btn play-main lg" id="mBtnPlayPause" title="เล่น / หยุดชั่วคราว">
+          <svg id="mIconPlay" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+          <svg id="mIconPause" class="hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        </button>
+        <button class="ctrl-btn lg" id="mBtnNext" title="เพลงถัดไป">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zm-10 0l8.5 6L6 18z"/></svg>
+        </button>
+        <button class="ctrl-btn" id="mBtnRepeat" title="Repeat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        </button>
+      </div>
+      <div class="np-modal-vol">
+        <button class="ctrl-btn sm" id="mBtnMute">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        </button>
+        <input type="range" id="modalVol" class="range-slider" min="0" max="100" value="100" />
+        <span class="vol-val" id="modalVolVal">100</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & LAN Info Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="settings-card">
+      <div class="drawer-header">
+        <h2>ตั้งค่าการเชื่อมต่อ &amp; LAN</h2>
+        <button class="icon-btn" id="btnCloseSettings" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group">
+          <label for="cfgPageTitle">ชื่อหน้าเว็บ (Page Title)</label>
+          <input type="text" id="cfgPageTitle" class="text-input" placeholder="The Beast" />
+          <p class="help-text">เปลี่ยนชื่อที่แสดงบนแถบเบราว์เซอร์และมุมซ้ายบนของหน้าเว็บ (ค่าเริ่มต้น: <code>The Beast</code>)</p>
+        </div>
+        <div class="setting-group">
+          <label for="cfgTarget">Music Server URL</label>
+          <input type="text" id="cfgTarget" class="text-input" placeholder="http://10.116.1.200" />
+          <p class="help-text">ค่าเริ่มต้นคือ <code>http://10.116.1.200</code> (ไม่ต้องแก้หาก IP ไม่เปลี่ยน)</p>
+        </div>
+        <div class="setting-group">
+          <label for="cfgZone">Zone ID (Music Room)</label>
+          <input type="number" id="cfgZone" class="text-input" min="1" max="16" value="1" />
+          <p class="help-text">Zone 1 = Music Room (ค่าเริ่มต้น)</p>
+        </div>
+        <div class="setting-group">
+          <label for="cfgBrowserQuality">คุณภาพเสียงเมื่อเล่นใน This Browser</label>
+          <select id="cfgBrowserQuality" class="text-input">
+            <option value="lossless">Lossless ต้นฉบับ (WAV / FLAC — สำรอง MP3 อัตโนมัติ)</option>
+            <option value="mp3">สตรีมเบาเร็ว (MP3 192 kbps — เหมาะกับ Wi-Fi / มือถือ)</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>ลิงก์สำหรับเปิดบน iPad / มือถือในวง LAN</label>
+          <div class="lan-box" id="lanUrlsBox">กำลังตรวจสอบ…</div>
+          <p class="help-text">เปิดลิงก์นี้ใน Safari บน iPad แล้วกด Share → Add to Home Screen เพื่อใช้งานเต็มจอเหมือนแอป</p>
+        </div>
+        <div class="setting-group">
+          <label>หน้าเว็บเดิมของเครื่อง</label>
+          <div class="legacy-links">
+            <a href="http://10.116.1.200/m2/index.php" target="_blank" rel="noopener" class="btn-secondary">เปิดหน้าบ้านเดิม (/m2)</a>
+            <a href="http://10.116.1.200/index.php" target="_blank" rel="noopener" class="btn-secondary">เปิดหลังบ้าน (/index.php)</a>
+          </div>
+        </div>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnResetCfg">คืนค่าเริ่มต้น</button>
+        <button class="btn-primary" id="btnSaveCfg">บันทึกและเชื่อมต่อใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Album Metadata Modal -->
+  <div class="modal-backdrop hidden" id="editModal">
+    <div class="settings-card">
+      <div class="drawer-header">
+        <h2>แก้ไขข้อมูลอัลบั้ม</h2>
+        <button class="icon-btn" id="btnCloseEdit" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group">
+          <label for="editAlbum">ชื่ออัลบั้ม *</label>
+          <input type="text" id="editAlbum" class="text-input" required />
+        </div>
+        <div class="setting-group">
+          <label for="editArtist">ศิลปิน *</label>
+          <input type="text" id="editArtist" class="text-input" required />
+        </div>
+        <div class="setting-group">
+          <label for="editGenre">แนวเพลง (Genre) *</label>
+          <input type="text" id="editGenre" class="text-input" required />
+        </div>
+        <div class="form-row-2">
+          <div class="setting-group">
+            <label for="editRecordDate">ปีบันทึกเสียง</label>
+            <input type="text" id="editRecordDate" class="text-input" placeholder="เช่น 1999" />
+          </div>
+          <div class="setting-group">
+            <label for="editDisk">แผ่นที่ (Disk)</label>
+            <input type="text" id="editDisk" class="text-input" placeholder="เช่น 1" />
+          </div>
+        </div>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnCancelEdit">ยกเลิก</button>
+        <button class="btn-primary" id="btnSaveEdit">บันทึกการแก้ไข</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cover Art Upload Modal -->
+  <div class="modal-backdrop hidden" id="artModal">
+    <div class="settings-card">
+      <div class="drawer-header">
+        <h2>เปลี่ยนรูปปกอัลบั้ม</h2>
+        <button class="icon-btn" id="btnCloseArt" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="art-upload-preview-wrap">
+          <img id="artUploadPreview" class="art-upload-preview hidden" alt="Preview" />
+          <div id="artUploadDrop" class="art-dropzone">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <div>ลากรูปภาพ (.jpg / .png) มาวางที่นี่ หรือคลิกเพื่อเลือกรูป</div>
+            <input type="file" id="artFileInput" accept="image/jpeg,image/png,image/webp" class="hidden" />
+          </div>
+        </div>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnCancelArt">ยกเลิก</button>
+        <button class="btn-primary" id="btnSaveArt" disabled>อัปโหลดปกใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add to Playlist Modal -->
+  <div class="modal-backdrop hidden" id="playlistModal">
+    <div class="settings-card">
+      <div class="drawer-header">
+        <div>
+          <h2>เพิ่มเข้าเพลย์ลิสต์</h2>
+          <span class="drawer-sub" id="plModalTargetName"></span>
+        </div>
+        <button class="icon-btn" id="btnClosePlModal" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group">
+          <label for="newPlaylistName">สร้างเพลย์ลิสต์ใหม่</label>
+          <div class="inline-form">
+            <input type="text" id="newPlaylistName" class="text-input" placeholder="ตั้งชื่อเพลย์ลิสต์ใหม่…" />
+            <button class="btn-primary" id="btnCreateAndAddPl">สร้างและเพิ่ม</button>
+          </div>
+        </div>
+        <div class="setting-group">
+          <label>หรือเลือกเพลย์ลิสต์ที่มีอยู่</label>
+          <div class="pl-pick-list" id="plPickList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div class="modal-backdrop hidden" id="confirmModal">
+    <div class="settings-card" style="width:min(420px,100%);">
+      <div class="drawer-header">
+        <h2 id="confirmTitle">ยืนยันการลบ</h2>
+        <button class="icon-btn" id="btnCloseConfirm" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <p id="confirmMessage" style="margin:0;color:var(--text-1);line-height:1.6;"></p>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnCancelConfirm">ยกเลิก</button>
+        <button class="btn-danger" id="btnDoConfirm">ยืนยันลบ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Single Track Metadata Modal -->
+  <div class="modal-backdrop hidden" id="trackEditModal">
+    <div class="settings-card track-edit-card">
+      <div class="drawer-header">
+        <div>
+          <h2>แก้ไขรายละเอียดเพลง</h2>
+          <span class="drawer-sub" id="teHeaderSub">—</span>
+        </div>
+        <div class="drawer-actions">
+          <button class="mini-action-btn hidden" id="btnTePrev" title="เพลงก่อนหน้าในอัลบั้ม">◀ ก่อนหน้า</button>
+          <button class="mini-action-btn hidden" id="btnTeNext" title="เพลงถัดไปในอัลบั้ม">ถัดไป ▶</button>
+          <button class="icon-btn" id="btnCloseTrackEdit" aria-label="ปิด">×</button>
+        </div>
+      </div>
+      <div class="settings-body" id="trackEditBody">
+        <div class="te-file-bar" id="teFileBar"></div>
+        <div class="setting-group">
+          <label for="teTitle">ชื่อเพลง (Track Title) *</label>
+          <input type="text" id="teTitle" class="text-input" required />
+        </div>
+        <div class="form-row-2">
+          <div class="setting-group">
+            <label for="teArtist">ศิลปิน (Artist)</label>
+            <input type="text" id="teArtist" class="text-input" />
+          </div>
+          <div class="setting-group">
+            <label for="teAlbum">อัลบั้ม (Album)</label>
+            <input type="text" id="teAlbum" class="text-input" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="setting-group">
+            <label for="teGenre">แนวเพลง (Genre)</label>
+            <input type="text" id="teGenre" class="text-input" />
+          </div>
+          <div class="setting-group">
+            <label for="teTrack">เลขแทร็ก (Track)</label>
+            <input type="text" id="teTrack" class="text-input" />
+          </div>
+          <div class="setting-group">
+            <label for="teDisk">แผ่นที่ (Disk)</label>
+            <input type="text" id="teDisk" class="text-input" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="setting-group">
+            <label for="teRecordDate">ปีบันทึกเสียง (Record Date)</label>
+            <input type="text" id="teRecordDate" class="text-input" placeholder="เช่น 1999" />
+          </div>
+          <div class="setting-group">
+            <label for="teReleaseDate">วันวางจำหน่าย (Release Date)</label>
+            <input type="text" id="teReleaseDate" class="text-input" />
+          </div>
+        </div>
+        <details class="te-more">
+          <summary>ข้อมูลเพิ่มเติม (Performance, Classical, Catalog, หมายเหตุ)</summary>
+          <div class="te-more-body">
+            <div class="form-row-2">
+              <div class="setting-group">
+                <label for="tePerformance">Performance</label>
+                <input type="text" id="tePerformance" class="text-input" />
+              </div>
+              <div class="setting-group">
+                <label for="teComposer">นักแต่งเพลง (Composer)</label>
+                <input type="text" id="teComposer" class="text-input" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="setting-group">
+                <label for="teConductor">Conductor</label>
+                <input type="text" id="teConductor" class="text-input" />
+              </div>
+              <div class="setting-group">
+                <label for="teOrchestra">Orchestra</label>
+                <input type="text" id="teOrchestra" class="text-input" />
+              </div>
+            </div>
+            <div class="form-row-3">
+              <div class="setting-group">
+                <label for="teCatalog">Catalog #</label>
+                <input type="text" id="teCatalog" class="text-input" />
+              </div>
+              <div class="setting-group">
+                <label for="teEncodedBy">Encoded By</label>
+                <input type="text" id="teEncodedBy" class="text-input" />
+              </div>
+              <div class="setting-group">
+                <label for="teUpc">UPC</label>
+                <input type="text" id="teUpc" class="text-input" />
+              </div>
+            </div>
+            <div class="setting-group">
+              <label for="teReview">Review</label>
+              <textarea id="teReview" class="text-area" rows="2"></textarea>
+            </div>
+            <div class="setting-group">
+              <label for="teComment">Comments / หมายเหตุ</label>
+              <textarea id="teComment" class="text-area" rows="2"></textarea>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnTePreview" style="margin-right:auto;">🎧 ฟังใน This Browser</button>
+        <button class="btn-secondary" id="btnCancelTrackEdit">ยกเลิก</button>
+        <button class="btn-primary" id="btnSaveTrackEdit">บันทึกการแก้ไข</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Playlist / Add Songs to Playlist Modal -->
+  <div class="modal-backdrop hidden" id="plSongsModal">
+    <div class="settings-card track-edit-card">
+      <div class="drawer-header">
+        <div>
+          <h2 id="plSongsModalTitle">เพิ่มเพลงเข้าเพลย์ลิสต์</h2>
+          <span class="drawer-sub" id="plSongsModalSub">ค้นหาเพลงหรืออัลบั้มที่ต้องการเพิ่ม</span>
+        </div>
+        <button class="icon-btn" id="btnClosePlSongs" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group hidden" id="plSongsNameGroup">
+          <label for="plCreateNameInput">ชื่อเพลย์ลิสต์ใหม่ *</label>
+          <input type="text" id="plCreateNameInput" class="text-input" placeholder="ตั้งชื่อเพลย์ลิสต์ใหม่…" />
+          <p class="help-text">ระบบ Audio1 ต้องมีเพลงอย่างน้อย 1 เพลงเพื่อสร้างเพลย์ลิสต์ — ค้นหาและกด + เพิ่มเพลงด้านล่างได้เลย</p>
+        </div>
+        <div class="setting-group">
+          <label for="plSongsSearchInput">ค้นหาเพลงหรืออัลบั้ม</label>
+          <div class="inline-form">
+            <input type="search" id="plSongsSearchInput" class="text-input" placeholder="พิมพ์ชื่อเพลง, ศิลปิน หรืออัลบั้ม…" />
+            <button class="btn-primary" id="btnPlSongsSearch">ค้นหา</button>
+          </div>
+        </div>
+        <div class="pl-pick-list" id="plSongsResults" style="max-height:340px;"></div>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-primary" id="btnDonePlSongs">เสร็จสิ้น</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Playlist Modal -->
+  <div class="modal-backdrop hidden" id="renamePlModal">
+    <div class="settings-card" style="width:min(440px,100%);">
+      <div class="drawer-header">
+        <h2>แก้ไขชื่อเพลย์ลิสต์</h2>
+        <button class="icon-btn" id="btnCloseRenamePl" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group">
+          <label for="renamePlInput">ชื่อเพลย์ลิสต์ *</label>
+          <input type="text" id="renamePlInput" class="text-input" required />
+        </div>
+      </div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnCancelRenamePl">ยกเลิก</button>
+        <button class="btn-primary" id="btnSaveRenamePl">บันทึกชื่อใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden HTML5 Audio Engine for "This Browser" playback -->
+  <audio id="browserAudio" preload="metadata"></audio>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js?v=20261209d"></script>
+</body>
+</html>
