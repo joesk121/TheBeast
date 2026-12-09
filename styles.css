@@ -2814,14 +2814,47 @@ a {
   }
 }
 
-/* iOS Home Screen Standalone PWA: push header cleanly below status bar & top Liquid Glass blur edge */
-@media (max-width: 900px) and (display-mode: standalone) {
+/* iOS Home Screen Standalone PWA:
+   1) Override WebKit 100dvh bug (which subtracts status-bar height & leaves a ~54pt bottom gap) using 100vh/100lvh
+   2) Clear iOS 26 Liquid Glass progressive status-bar blur (~78-84pt) so topbar title stays razor sharp */
+@media (max-width: 900px) and (display-mode: standalone),
+       (max-width: 900px) and (display-mode: fullscreen) {
+  html,
+  body {
+    height: 100vh !important;
+    height: 100lvh !important;
+  }
   .topbar {
-    padding-top: max(calc(16px + env(safe-area-inset-top, 0px)), 58px) !important;
+    padding-top: max(calc(28px + env(safe-area-inset-top, 0px)), 86px) !important;
+  }
+  .mobile-nav {
+    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .queue-drawer {
+    padding-top: max(calc(24px + env(safe-area-inset-top, 0px)), 80px) !important;
   }
 }
-html.standalone-ios .topbar {
-  padding-top: max(calc(16px + env(safe-area-inset-top, 0px)), 58px) !important;
+html.standalone-ios {
+  background: #0c0e14;
+}
+@media (max-width: 900px) {
+  html.standalone-ios,
+  html.standalone-ios body {
+    height: 100vh !important;
+    height: 100lvh !important;
+  }
+  html.standalone-ios body {
+    background: var(--bg-1);
+  }
+  html.standalone-ios .topbar {
+    padding-top: max(calc(28px + env(safe-area-inset-top, 0px)), 86px) !important;
+  }
+  html.standalone-ios .mobile-nav {
+    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html.standalone-ios .queue-drawer {
+    padding-top: max(calc(24px + env(safe-area-inset-top, 0px)), 80px) !important;
+  }
 }
 
 @media (max-width: 900px) {

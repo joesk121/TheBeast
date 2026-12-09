@@ -5771,8 +5771,21 @@
     };
   }
 
-  // --- Mobile Viewport Height Sync (iOS Safari / PWA / Android Chrome) ---
+  // --- Mobile Viewport Height Sync (regular mobile browsers; standalone PWA uses CSS 100vh/100lvh) ---
+  function isStandalonePwa() {
+    return (
+      window.navigator.standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches
+    );
+  }
+
   function syncViewportHeight() {
+    if (isStandalonePwa()) {
+      document.documentElement.classList.add('standalone-ios');
+      document.documentElement.style.removeProperty('--app-h');
+      return;
+    }
     const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
     if (h && h > 0) {
       document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
@@ -5781,14 +5794,14 @@
 
   // --- Startup ---
   async function init() {
+    if (isStandalonePwa()) {
+      document.documentElement.classList.add('standalone-ios');
+    }
     syncViewportHeight();
     window.addEventListener('resize', syncViewportHeight, { passive: true });
     window.addEventListener('orientationchange', () => setTimeout(syncViewportHeight, 120), { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', syncViewportHeight, { passive: true });
-    }
-    if (window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches) {
-      document.documentElement.classList.add('standalone-ios');
     }
     bindEvents();
     applyPageTitle();
