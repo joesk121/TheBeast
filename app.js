@@ -5771,8 +5771,22 @@
     };
   }
 
+  // --- Mobile Viewport Height Sync (iOS Safari / PWA / Android Chrome) ---
+  function syncViewportHeight() {
+    const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    if (h && h > 0) {
+      document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
+    }
+  }
+
   // --- Startup ---
   async function init() {
+    syncViewportHeight();
+    window.addEventListener('resize', syncViewportHeight, { passive: true });
+    window.addEventListener('orientationchange', () => setTimeout(syncViewportHeight, 120), { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncViewportHeight, { passive: true });
+    }
     if (window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches) {
       document.documentElement.classList.add('standalone-ios');
     }
