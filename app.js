@@ -3951,15 +3951,91 @@
                 .join('')}
             </div>
           </div>
+
+          ${renderAudio1PowerCardHtml()}
         </div>
       `;
 
       $('btnRefreshSystem').onclick = () => loadSystemView();
       $('btnSysGoUpload').onclick = () => selectRootView('upload');
       $('btnSysGoTasks').onclick = () => selectRootView('tasks');
+      wireAudio1PowerEvents();
     } catch (err) {
       if (seq !== loadSeq) return;
       showError(err.message);
+    }
+  }
+
+  // --- Music Server (Audio1) Power Controls: Restart & Shutdown ---
+  async function sendAudio1PowerCmd(cmd) {
+    const isRestart = cmd === 'restart';
+    const label = isRestart ? 'รีสตาร์ทเครื่อง Audio1' : 'ปิดเครื่อง Audio1';
+    try {
+      // Official ReQuest Audio1 / SPOS commands from /settings.js (st_rebootfinish & st_shutdownfinish)
+      await apiFetchText(`/shared/taskmanager.php?task=system&cmd=${encodeURIComponent(cmd)}`, {
+        method: 'POST',
+      });
+      if (isRestart) {
+        setConnStatus('error', 'Audio1 กำลังรีสตาร์ท…');
+        showToast('ส่งคำสั่งรีสตาร์ทเครื่อง Audio1 แล้ว (ใช้เวลาประมาณ 1–2 นาที)');
+      } else {
+        setConnStatus('error', 'Audio1 กำลังปิดเครื่อง…');
+        showToast('ส่งคำสั่งปิดเครื่อง Audio1 แล้ว (ต้องกดปุ่มที่ตัวเครื่องหากต้องการเปิดใหม่)');
+      }
+      const outEl = $('serverOpsOutput');
+      if (outEl) {
+        outEl.textContent =
+          `POST /shared/taskmanager.php?task=system&cmd=${cmd}\n` +
+          `──────────────────────────────────────────────────────────\n` +
+          (isRestart
+            ? `  🔄 ส่งคำสั่งรีสตาร์ท Music Server (Audio1 · ${cfg.target}) เรียบร้อยแล้ว\n  กรุณารอประมาณ 1–2 นาที ระบบจะเชื่อมต่อกลับอัตโนมัติ`
+            : `  ⏻ ส่งคำสั่งปิดเครื่อง Music Server (Audio1 · ${cfg.target}) เรียบร้อยแล้ว\n  เครื่องกำลัง Shutdown อย่างปลอดภัย`);
+      }
+    } catch (err) {
+      showToast(`${label}ไม่สำเร็จ: ${err.message}`);
+    }
+  }
+
+  function renderAudio1PowerCardHtml() {
+    return `
+      <div class="admin-card">
+        <div class="admin-card-head">
+          <div>
+            <h2>ควบคุมเครื่อง Music Server (Audio1)</h2>
+            <div class="admin-card-sub">สั่งรีสตาร์ทหรือปิดเครื่อง ReQuest Audio1 (${escHtml(cfg.target)}) อย่างปลอดภัยผ่านระบบภายในเครื่อง</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <button class="btn-secondary" id="btnAudio1Restart">🔄 รีสตาร์ท Audio1 (Restart)</button>
+          <button class="btn-danger" id="btnAudio1Shutdown">⏻ ปิดเครื่อง Audio1 (Shutdown)</button>
+        </div>
+        <div class="admin-card-sub" style="margin-top:8px;">
+          ⚠️ หมายเหตุ: หากสั่ง <strong>ปิดเครื่อง (Shutdown)</strong> จะต้องกดปุ่ม Power ที่ตัวเครื่อง Audio1 เพื่อเปิดใช้งานใหม่อีกครั้ง
+        </div>
+      </div>
+    `;
+  }
+
+  function wireAudio1PowerEvents() {
+    const btnRestart = $('btnAudio1Restart');
+    if (btnRestart) {
+      btnRestart.onclick = () => {
+        confirmDelete(
+          'ยืนยันรีสตาร์ทเครื่อง Music Server (Audio1)?',
+          `เครื่อง Audio1 (${cfg.target}) จะหยุดเล่นเพลงและรีบูตระบบใหม่ทั้งหมด ใช้เวลาประมาณ 1–2 นาที — ต้องการดำเนินการต่อหรือไม่?`,
+          () => sendAudio1PowerCmd('restart')
+        );
+      };
+    }
+    const btnShutdown = $('btnAudio1Shutdown');
+    if (btnShutdown) {
+      btnShutdown.onclick = () => {
+        confirmDelete(
+          'ยืนยันปิดเครื่อง Music Server (Audio1)?',
+          `เครื่อง Audio1 (${cfg.target}) จะปิดระบบ (Shutdown) อย่างปลอดภัย และไม่สามารถเปิดกลับผ่านหน้าเว็บได้ (ต้องกดปุ่ม Power ที่ตัวเครื่อง) — ยืนยันการปิดเครื่องหรือไม่?`,
+          () => sendAudio1PowerCmd('stop')
+        );
+      };
     }
   }
 
@@ -4234,6 +4310,8 @@
 
     el.contentRoot.innerHTML = `
       <div class="admin-stack">
+        ${renderAudio1PowerCardHtml()}
+
         ${renderServerOpsCardHtml()}
 
         <div class="admin-card">
@@ -4261,6 +4339,7 @@
       </div>
     `;
 
+    wireAudio1PowerEvents();
     wireServerOpsEvents();
     runServerOpsAction('status');
 
