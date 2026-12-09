@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261209h" />
+  <link rel="stylesheet" href="styles.css?v=20261209i" />
 </head>
 <body>
   <div class="app-shell">
@@ -31,7 +31,11 @@
 
       <nav class="nav-section">
         <div class="nav-label">LIBRARY</div>
-        <button class="nav-item active" data-view="albums">
+        <button class="nav-item active" data-view="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>หน้าหลัก</span>
+        </button>
+        <button class="nav-item" data-view="albums">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span>อัลบั้ม</span>
         </button>
@@ -102,7 +106,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
           <div class="title-wrap">
-            <h1 class="view-title" id="viewTitle">อัลบั้ม</h1>
+            <h1 class="view-title" id="viewTitle">หน้าหลัก</h1>
             <span class="view-count" id="viewCount"></span>
           </div>
         </div>
@@ -162,13 +166,13 @@
 
   <!-- Mobile Bottom Navigation -->
   <nav class="mobile-nav" aria-label="Mobile navigation">
-    <button class="mnav-item active" data-view="albums">
+    <button class="mnav-item active" data-view="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+      <span>หน้าหลัก</span>
+    </button>
+    <button class="mnav-item" data-view="albums">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       <span>อัลบั้ม</span>
-    </button>
-    <button class="mnav-item" data-view="artists">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/></svg>
-      <span>ศิลปิน</span>
     </button>
     <button class="mnav-item" data-view="tracks">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
@@ -195,6 +199,7 @@
         <button class="icon-btn" id="btnCloseMobileMore" aria-label="ปิด">×</button>
       </div>
       <div class="settings-body" style="gap:6px;">
+        <button class="nav-item mobile-sheet-nav" data-view="artists"><span>ศิลปิน</span></button>
         <button class="nav-item mobile-sheet-nav" data-view="recent_added"><span>เพิ่มล่าสุด</span></button>
         <button class="nav-item mobile-sheet-nav" data-view="recent_played"><span>เล่นล่าสุด</span></button>
         <button class="nav-item mobile-sheet-nav" data-view="genres"><span>แนวเพลง</span></button>
@@ -366,6 +371,25 @@
     </div>
   </div>
 
+  <!-- World Explore Download Recommendation Modal -->
+  <div class="modal-backdrop hidden" id="downloadAdviceModal">
+    <div class="settings-card file-info-card">
+      <div class="drawer-header">
+        <div>
+          <h2>แนะนำดาวน์โหลดเพลงเข้าเครื่อง</h2>
+          <span class="drawer-sub" id="dlModalSub">ยังไม่มีเพลงนี้ในคลัง Audio1</span>
+        </div>
+        <button class="icon-btn" id="btnCloseDlModal" aria-label="ปิด">×</button>
+      </div>
+      <div class="settings-body" id="dlModalBody"></div>
+      <div class="settings-footer">
+        <button class="btn-secondary" id="btnDlCopyName" style="margin-right:auto;">📋 คัดลอกชื่อเพลง</button>
+        <button class="btn-secondary" id="btnDlGoUpload">📤 นำเข้าเพลง</button>
+        <button class="btn-primary" id="btnDoneDlModal">ปิด</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Settings & LAN Info Modal -->
   <div class="modal-backdrop hidden" id="settingsModal">
     <div class="settings-card">
@@ -408,6 +432,24 @@
             <a href="http://10.116.1.200/index.php" target="_blank" rel="noopener" class="btn-secondary">เปิดหลังบ้าน (/index.php)</a>
           </div>
         </div>
+        <details class="te-more">
+          <summary>World Explore (Tidal API) &amp; ระบบ AI เรียนรู้การฟัง</summary>
+          <div class="te-more-body">
+            <div class="setting-group">
+              <label for="cfgTidalClientId">Tidal Client ID (ไม่บังคับ)</label>
+              <input type="text" id="cfgTidalClientId" class="text-input" placeholder="จาก developer.tidal.com (ฟรี)" />
+            </div>
+            <div class="setting-group">
+              <label for="cfgTidalClientSecret">Tidal Client Secret (ไม่บังคับ)</label>
+              <input type="password" id="cfgTidalClientSecret" class="text-input" placeholder="เก็บไว้เฉพาะบนเครื่องเซิร์ฟเวอร์นี้" />
+              <p class="help-text" id="tidalCredStatus">หากยังไม่ตั้งค่า ระบบจะแสดงชาร์ต Global Streaming Top 10 พร้อมลิงก์เปิดบน Tidal ให้โดยอัตโนมัติ</p>
+            </div>
+            <div class="legacy-links">
+              <button type="button" class="btn-secondary" id="btnSaveTidalCfg">บันทึก Tidal API</button>
+              <button type="button" class="btn-secondary" id="btnResetTaste">รีเซ็ตข้อมูล AI เรียนรู้การฟัง</button>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="settings-footer">
         <button class="btn-secondary" id="btnResetCfg">คืนค่าเริ่มต้น</button>
@@ -688,6 +730,6 @@
   <!-- Toast Notification -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="app.js?v=20261209h"></script>
+  <script src="app.js?v=20261209i"></script>
 </body>
 </html>

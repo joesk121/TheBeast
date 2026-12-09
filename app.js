@@ -27,7 +27,7 @@
   let serverInfo = null;
   let lastBrowseRender = null; // { parsed, opts } for instant Icon <-> List toggle
 
-  let currentRootView = 'albums';
+  let currentRootView = 'home';
   let currentSort = 'artist:asc';
   const viewSortState = {}; // per-view remembered sort value
   let currentAlpha = '';
@@ -171,7 +171,15 @@
     cfgTarget: $('cfgTarget'),
     cfgZone: $('cfgZone'),
     cfgBrowserQuality: $('cfgBrowserQuality'),
+    cfgTidalClientId: $('cfgTidalClientId'),
+    cfgTidalClientSecret: $('cfgTidalClientSecret'),
+    tidalCredStatus: $('tidalCredStatus'),
     lanUrlsBox: $('lanUrlsBox'),
+
+    // World Explore Download Advice Modal
+    downloadAdviceModal: $('downloadAdviceModal'),
+    dlModalSub: $('dlModalSub'),
+    dlModalBody: $('dlModalBody'),
 
     // Track Metadata Editor Modal & Audio Engine
     fileInfoModal: $('fileInfoModal'),
@@ -1449,7 +1457,7 @@
     pollLoop();
   }
 
-  // Tick local elapsed seconds smoothly while playing in Music Room mode
+  // Tick local elapsed seconds smoothly while playing in Music Room mode + AI Taste observer
   setInterval(() => {
     if (!isBrowserMode() && player.status === 'playing' && !isSeeking && player.total > 0) {
       if (player.elapsed < player.total) {
@@ -1457,6 +1465,7 @@
         renderPlayerUI();
       }
     }
+    observeActivePlayback();
   }, 1000);
 
   // --- Thai / UTF-8 Search & Alphabet Helpers ---
@@ -1738,6 +1747,7 @@
   }
 
   const VIEW_META = {
+    home: { title: 'หน้าหลัก', isHome: true },
     albums: { title: 'อัลบั้ม', type0: 'home', windowSize: PAGE_SIZE_GRID, hasSort: true, hasAlpha: true },
     recent_added: { title: 'เพิ่มล่าสุด', type0: 'home', sort: 'added_date:desc', windowSize: PAGE_SIZE_GRID, hasSort: true, hasAlpha: false },
     recent_played: { title: 'เล่นล่าสุด', type0: 'home', sort: 'last_played:desc', windowSize: PAGE_SIZE_GRID, hasSort: true, hasAlpha: false },
@@ -1834,12 +1844,12 @@
     updateNavHighlight(viewName);
     el.btnBack.classList.add('hidden');
 
-    const meta = VIEW_META[viewName] || VIEW_META.albums;
+    const meta = VIEW_META[viewName] || VIEW_META.home;
     el.viewTitle.textContent = meta.title;
     el.viewCount.textContent = '';
-    el.viewModeSwitch.classList.toggle('hidden', Boolean(meta.isAdmin));
+    el.viewModeSwitch.classList.toggle('hidden', Boolean(meta.isAdmin || meta.isHome));
 
-    if (meta.hasSort && !meta.isAdmin) {
+    if (meta.hasSort && !meta.isAdmin && !meta.isHome) {
       currentSort = populateSortSelect(viewName, viewSortState[viewName]);
     } else {
       el.sortSelect.classList.add('hidden');
@@ -1847,6 +1857,14 @@
 
     el.contentScroll.scrollTop = 0;
     lastBrowseRender = null;
+
+    if (meta.isHome) {
+      el.alphaBar.classList.add('hidden');
+      el.loadMoreWrap.classList.add('hidden');
+      activePageState = null;
+      await renderHomeView();
+      return;
+    }
 
     if (meta.isAdmin) {
       el.alphaBar.classList.add('hidden');
@@ -5337,12 +5355,967 @@
     }
   }
 
+  // ==========================================================================
+  // HOME LANDING PAGE — AI Taste Learning (For You), HIT, World Explore Top 10
+  // ==========================================================================
+  const TASTE_STORAGE_KEY = 'thebeast_taste_v1';
+  let tasteStore = loadLocalTaste();
+  let homeState = {
+    forYouItems: [],
+    hitItems: [],
+    weSource: 'tidal', // 'tidal' | 'itunes'
+    weCountry: 'us',   // 'us' | 'th'
+    weCharts: {},      // cache key `${src}:${cc}` -> payload
+    renderSeq: 0,
+  };
+  const chartMatchCache = new Map(); // normalized key -> matched local track row or null
+  const tasteTrackGenreCache = new Map();
+  let observeTracker = { key: '', seconds: 0, recorded: false };
+  let activeDlItem = null;
+  const previewAudio = new Audio();
+  let activePreviewUrl = '';
+
+  previewAudio.addEventListener('ended', () => {
+    activePreviewUrl = '';
+    syncPreviewButtons();
+  });
+  previewAudio.addEventListener('pause', () => {
+    if (previewAudio.ended) return;
+    activePreviewUrl = '';
+    syncPreviewButtons();
+  });
+
+  function stopChartPreview() {
+    if (!previewAudio.paused) previewAudio.pause();
+    activePreviewUrl = '';
+    syncPreviewButtons();
+  }
+
+  function toggleChartPreview(url) {
+    if (!url) return;
+    if (activePreviewUrl === url && !previewAudio.paused) {
+      stopChartPreview();
+      return;
+    }
+    previewAudio.src = url;
+    activePreviewUrl = url;
+    previewAudio.play().then(syncPreviewButtons).catch(() => {
+      activePreviewUrl = '';
+      syncPreviewButtons();
+      showToast('ไม่สามารถเล่นตัวอย่างเพลงได้');
+    });
+  }
+
+  function syncPreviewButtons() {
+    document.querySelectorAll('.we-btn-prev[data-preview]').forEach((btn) => {
+      const isPlaying = activePreviewUrl && btn.dataset.preview === activePreviewUrl && !previewAudio.paused;
+      btn.classList.toggle('playing', isPlaying);
+      btn.textContent = isPlaying ? '❚❚' : '▶';
+    });
+  }
+
+  function loadLocalTaste() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TASTE_STORAGE_KEY) || '{}');
+      return {
+        tracks: raw.tracks || {},
+        artists: raw.artists || {},
+        genres: raw.genres || {},
+        history: Array.isArray(raw.history) ? raw.history : [],
+        tidalClientId: raw.tidalClientId || '',
+        hasTidalCreds: Boolean(raw.hasTidalCreds),
+      };
+    } catch {
+      return { tracks: {}, artists: {}, genres: {}, history: [], tidalClientId: '', hasTidalCreds: false };
+    }
+  }
+
+  function saveLocalTaste() {
+    try {
+      localStorage.setItem(TASTE_STORAGE_KEY, JSON.stringify(tasteStore));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  async function loadTasteProfile() {
+    if (!useProxy) return tasteStore;
+    try {
+      const resp = await fetch('/api/taste', { cache: 'no-store' });
+      if (resp.ok) {
+        const remote = await resp.json();
+        tasteStore = {
+          tracks: remote.tracks || {},
+          artists: remote.artists || {},
+          genres: remote.genres || {},
+          history: Array.isArray(remote.history) ? remote.history : [],
+          tidalClientId: remote.tidalClientId || '',
+          hasTidalCreds: Boolean(remote.hasTidalCreds),
+        };
+        saveLocalTaste();
+      }
+    } catch {
+      // keep local cache
+    }
+    return tasteStore;
+  }
+
+  async function resolveGenreForTrack(mediaId) {
+    const idStr = String(mediaId || '').trim();
+    if (!idStr || idStr === '-1') return '';
+    if (tasteTrackGenreCache.has(idStr)) return tasteTrackGenreCache.get(idStr);
+    try {
+      const xml = await apiFetchText(
+        `/shared/mediabrowser.php?centerwidth=1000&type0=id&value0=${encodeURIComponent(idStr)}&force_list=true`
+      );
+      const doc = parseXmlDoc(xml);
+      let genre = '';
+      for (const col of doc.querySelectorAll('media > list > data > row > column[name="genre"]')) {
+        const d = (col.getAttribute('display') || '').trim();
+        if (d) {
+          genre = fixMojibake(d);
+          break;
+        }
+      }
+      tasteTrackGenreCache.set(idStr, genre);
+      return genre;
+    } catch {
+      return '';
+    }
+  }
+
+  async function recordTastePlay(trackObj) {
+    if (!trackObj || (!trackObj.id && !trackObj.title)) return;
+    const now = Date.now();
+    const tid = String(trackObj.id || '').trim();
+    const title = fixMojibake(trackObj.title || '').trim();
+    const artist = fixMojibake(trackObj.artist || '').trim();
+    const album = fixMojibake(trackObj.album || '').trim();
+    let genre = fixMojibake(trackObj.genre || '').trim();
+    const artUrl = trackObj.artUrl || (tid ? `/shared/mediaart.php?type0=id&value0=${tid}` : '');
+
+    if (!genre && tid && tid !== '-1') {
+      genre = await resolveGenreForTrack(tid);
+    }
+
+    const key = tid || `t:${artist.toLowerCase()}|${title.toLowerCase()}`;
+    const prev = tasteStore.tracks[key] || {
+      id: tid,
+      title,
+      artist,
+      album,
+      genre,
+      artUrl,
+      plays: 0,
+      lastPlayed: 0,
+      totalListenSec: 0,
+    };
+    if (now - (prev.lastPlayed || 0) < 45000) return;
+
+    prev.id = tid || prev.id;
+    prev.title = title || prev.title;
+    prev.artist = artist || prev.artist;
+    prev.album = album || prev.album;
+    prev.genre = genre || prev.genre;
+    prev.artUrl = artUrl || prev.artUrl;
+    prev.plays = (Number(prev.plays) || 0) + 1;
+    prev.lastPlayed = now;
+    prev.totalListenSec = (Number(prev.totalListenSec) || 0) + (Number(trackObj.listenSec) || 15);
+    tasteStore.tracks[key] = prev;
+
+    if (prev.artist) {
+      const a = tasteStore.artists[prev.artist] || { plays: 0, lastPlayed: 0 };
+      a.plays = (Number(a.plays) || 0) + 1;
+      a.lastPlayed = now;
+      tasteStore.artists[prev.artist] = a;
+    }
+    if (prev.genre) {
+      const g = tasteStore.genres[prev.genre] || { plays: 0, lastPlayed: 0 };
+      g.plays = (Number(g.plays) || 0) + 1;
+      g.lastPlayed = now;
+      tasteStore.genres[prev.genre] = g;
+    }
+    tasteStore.history.unshift({
+      id: prev.id,
+      title: prev.title,
+      artist: prev.artist,
+      album: prev.album,
+      genre: prev.genre,
+      ts: now,
+    });
+    if (tasteStore.history.length > 200) tasteStore.history.length = 200;
+    saveLocalTaste();
+
+    if (useProxy) {
+      fetch('/api/taste', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'record',
+          track: {
+            id: prev.id,
+            title: prev.title,
+            artist: prev.artist,
+            album: prev.album,
+            genre: prev.genre,
+            artUrl: prev.artUrl,
+            listenSec: Number(trackObj.listenSec) || 15,
+          },
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((remote) => {
+          if (remote && remote.tracks) {
+            tasteStore = { ...tasteStore, ...remote };
+            saveLocalTaste();
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  function observeActivePlayback() {
+    const active = getActivePlayer();
+    if (active.status !== 'playing') return;
+    const hasSong = Boolean(active.title && active.title !== 'End of Playlist');
+    if (!hasSong) return;
+    const key = (active.mediaId && active.mediaId !== '-1')
+      ? `id:${active.mediaId}`
+      : `name:${active.artist}|${active.title}`;
+
+    if (observeTracker.key !== key) {
+      observeTracker = { key, seconds: 1, recorded: false };
+      return;
+    }
+    observeTracker.seconds += 1;
+    // Learn once the user listens for >= 8 seconds (skips quick zapping)
+    if (!observeTracker.recorded && observeTracker.seconds >= 8) {
+      observeTracker.recorded = true;
+      recordTastePlay({
+        id: active.mediaId && active.mediaId !== '-1' ? String(active.mediaId) : '',
+        title: active.title,
+        artist: active.artist,
+        album: active.album,
+        genre: active.genre || '',
+        artUrl: active.artUrl || '',
+        listenSec: observeTracker.seconds,
+      });
+    }
+  }
+
+  function getGreetingThai() {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 12) return 'สวัสดีตอนเช้า';
+    if (h >= 12 && h < 17) return 'สวัสดีตอนบ่าย';
+    if (h >= 17 && h < 21) return 'สวัสดีตอนเย็น';
+    return 'สวัสดีตอนค่ำ';
+  }
+
+  function computeTasteWeights() {
+    const now = Date.now();
+    const decay = (ts) => {
+      const days = Math.max(0, (now - (ts || now)) / 86400000);
+      return Math.exp(-days / 30);
+    };
+    const topArtists = Object.entries(tasteStore.artists || {})
+      .map(([name, d]) => ({ name, plays: Number(d.plays) || 0, score: (Number(d.plays) || 1) * (0.4 + 0.6 * decay(d.lastPlayed)) }))
+      .sort((a, b) => b.score - a.score);
+    const topGenres = Object.entries(tasteStore.genres || {})
+      .map(([name, d]) => ({ name, plays: Number(d.plays) || 0, score: (Number(d.plays) || 1) * (0.4 + 0.6 * decay(d.lastPlayed)) }))
+      .sort((a, b) => b.score - a.score);
+    const totalPlays = Object.values(tasteStore.tracks || {}).reduce((acc, t) => acc + (Number(t.plays) || 0), 0);
+    return { topArtists, topGenres, totalPlays };
+  }
+
+  function normalizeSongKey(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\b(feat|ft|featuring|remastered|radio edit|version|remix|live|deluxe|explicit)\b/gi, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+
+  async function buildForYouRecommendations() {
+    const { topArtists, topGenres } = computeTasteWeights();
+    const encMime = encodeURIComponent(MIME_FILTER);
+    const fetchParsed = (u) => apiFetchText(u).then((x) => parseBrowseXml(x)).catch(() => ({ rows: [] }));
+
+    // Seed from Audio1's recent_played + recent_added + active track
+    const [recentPlayed, recentAdded] = await Promise.all([
+      fetchParsed(`/shared/mediabrowser.php?centerwidth=1000&type0=home&sort=last_played:desc&offset=0&window=18&mime=${encMime}&force_list=true`),
+      fetchParsed(`/shared/mediabrowser.php?centerwidth=1000&type0=home&sort=added_date:desc&offset=0&window=14&mime=${encMime}&force_list=true`),
+    ]);
+
+    const artistSeeds = topArtists.slice(0, 3).map((a) => a.name);
+    const genreSeeds = topGenres.slice(0, 3).map((g) => g.name);
+
+    // Cold-start seeding from Audio1's own recent_played artists & current track
+    if (artistSeeds.length < 3) {
+      const active = getActivePlayer();
+      if (active.artist && !artistSeeds.includes(active.artist)) artistSeeds.push(active.artist);
+      for (const r of recentPlayed.rows) {
+        const a = (r.cols.artist?.display || '').trim();
+        if (a && a !== 'Various Artists' && !artistSeeds.includes(a)) {
+          artistSeeds.push(a);
+          if (artistSeeds.length >= 3) break;
+        }
+      }
+    }
+
+    // Pull candidate albums matching learned Genres & Artists from Audio1
+    const extraQueries = [];
+    for (const g of genreSeeds.slice(0, 2)) {
+      const fExpr = `:genre~'/.*${escapeReQuestRegex(g)}.*/'`;
+      extraQueries.push(
+        fetchParsed(`/shared/mediabrowser.php?centerwidth=1000&type0=home&filter=${encodeURIComponent(fExpr)}&offset=0&window=24&mime=${encMime}&force_list=true`)
+          .then((p) => ({ tag: 'genre', seed: g, rows: p.rows }))
+      );
+    }
+    for (const a of artistSeeds.slice(0, 2)) {
+      const fExpr = `:artist~'/.*${escapeReQuestRegex(a)}.*/'`;
+      extraQueries.push(
+        fetchParsed(`/shared/mediabrowser.php?centerwidth=1000&type0=home&filter=${encodeURIComponent(fExpr)}&offset=0&window=16&mime=${encMime}&force_list=true`)
+          .then((p) => ({ tag: 'artist', seed: a, rows: p.rows }))
+      );
+    }
+
+    // Also pull one random offset slice from the whole album library for serendipitous discovery
+    const totalAlbums = Math.max(40, recentPlayed.count || 200);
+    const randOffset = Math.floor(Math.random() * Math.max(1, totalAlbums - 24));
+    extraQueries.push(
+      fetchParsed(`/shared/mediabrowser.php?centerwidth=1000&type0=home&sort=album:asc&offset=${randOffset}&window=24&mime=${encMime}&force_list=true`)
+        .then((p) => ({ tag: 'discover', seed: '', rows: p.rows }))
+    );
+
+    const extraResults = await Promise.all(extraQueries);
+
+    const artistScoreMap = new Map(topArtists.map((a) => [a.name.toLowerCase(), a.score]));
+    const activeAlbumKey = normalizeSongKey(getActivePlayer().album);
+    const recentPlayedSet = new Set(recentPlayed.rows.slice(0, 4).map((r) => r.stacklink));
+    const candidates = new Map();
+
+    const addCandidate = (row, baseWeight, reason) => {
+      if (!row || !row.stacklink) return;
+      const albumTitle = row.cols.album?.display || row.cols.title?.display || '';
+      const artistName = row.cols.artist?.display || '';
+      if (!albumTitle) return;
+      const key = row.stacklink;
+      let score = baseWeight;
+      const aScore = artistScoreMap.get(artistName.toLowerCase()) || 0;
+      if (aScore > 0) score += Math.min(35, aScore * 8);
+      if (normalizeSongKey(albumTitle) === activeAlbumKey) score -= 18;
+      if (recentPlayedSet.has(key)) score -= 8;
+      // Weighted stochastic jitter for fresh shuffle every visit
+      score += Math.random() * 28;
+
+      const existing = candidates.get(key);
+      if (!existing || score > existing.score) {
+        candidates.set(key, {
+          title: albumTitle,
+          artist: artistName || 'Various Artists',
+          artUrl: row.imgurl || '',
+          stacklink: row.stacklink,
+          reason,
+          score,
+        });
+      }
+    };
+
+    for (const res of extraResults) {
+      for (const r of res.rows) {
+        if (res.tag === 'genre') {
+          addCandidate(r, 42, `แนว ${res.seed} ที่คุณชอบ`);
+        } else if (res.tag === 'artist') {
+          addCandidate(r, 46, `ศิลปินโปรด · ${res.seed}`);
+        } else {
+          addCandidate(r, 18, 'ค้นพบใหม่ในคลังของคุณ');
+        }
+      }
+    }
+    for (const r of recentPlayed.rows) {
+      addCandidate(r, 28, 'คล้ายเพลงที่คุณฟังล่าสุด');
+    }
+    for (const r of recentAdded.rows) {
+      addCandidate(r, 22, 'เพิ่มใหม่น่าลองฟัง');
+    }
+
+    const ranked = Array.from(candidates.values()).sort((a, b) => b.score - a.score);
+    const picked = [];
+    const artistCount = new Map();
+    for (const item of ranked) {
+      const ak = item.artist.toLowerCase();
+      const cnt = artistCount.get(ak) || 0;
+      if (cnt >= 2 && picked.length < 10) continue;
+      artistCount.set(ak, cnt + 1);
+      picked.push(item);
+      if (picked.length >= 10) break;
+    }
+    homeState.forYouItems = picked;
+    return picked;
+  }
+
+  async function buildHitMostPlayed() {
+    const learned = Object.values(tasteStore.tracks || {})
+      .filter((t) => t && t.title && (Number(t.plays) || 0) > 0)
+      .sort((a, b) => (b.plays - a.plays) || ((b.lastPlayed || 0) - (a.lastPlayed || 0)))
+      .slice(0, 10)
+      .map((t) => ({
+        id: t.id || '',
+        title: t.title,
+        artist: t.artist || '',
+        album: t.album || '',
+        artUrl: t.artUrl || (t.id ? `/shared/mediaart.php?type0=id&value0=${t.id}` : ''),
+        stacklink: t.id ? `type0=id&value0=${t.id}` : '',
+        plays: Number(t.plays) || 1,
+        badge: `🔥 ${Number(t.plays) || 1} ครั้ง`,
+        isTrack: Boolean(t.id),
+      }));
+
+    if (learned.length < 10) {
+      try {
+        const encMime = encodeURIComponent(MIME_FILTER);
+        const xml = await apiFetchText(
+          `/shared/mediabrowser.php?centerwidth=1000&type0=id&sort=last_played:desc&offset=0&window=20&mime=${encMime}&force_list=true`
+        );
+        const parsed = parseBrowseXml(xml);
+        const seen = new Set(learned.map((x) => x.id || normalizeSongKey(x.title)));
+        for (const r of parsed.rows) {
+          const id = r.media_id || '';
+          const title = r.cols.title?.display || '';
+          if (!title) continue;
+          const k = id || normalizeSongKey(title);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          learned.push({
+            id,
+            title,
+            artist: r.cols.artist?.display || '',
+            album: r.cols.album?.display || '',
+            artUrl: r.imgurl || (id ? `/shared/mediaart.php?type0=id&value0=${id}` : ''),
+            stacklink: r.stacklink || (id ? `type0=id&value0=${id}` : ''),
+            plays: 0,
+            badge: 'เล่นล่าสุดใน Audio1',
+            isTrack: true,
+          });
+          if (learned.length >= 10) break;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    homeState.hitItems = learned.slice(0, 10);
+    return homeState.hitItems;
+  }
+
+  async function matchChartTrackInLibrary(title, artist) {
+    const normTitle = normalizeSongKey(title);
+    const normArtist = normalizeSongKey(artist);
+    const cacheKey = `${normTitle}|${normArtist}`;
+    if (chartMatchCache.has(cacheKey)) {
+      return chartMatchCache.get(cacheKey);
+    }
+    if (!normTitle || normTitle.length < 2) {
+      chartMatchCache.set(cacheKey, null);
+      return null;
+    }
+
+    try {
+      const encMime = encodeURIComponent(MIME_FILTER);
+      const qCore = normTitle.split(' ').slice(0, 4).join(' ');
+      const fExpr = `:title~'/.*${escapeReQuestRegex(qCore)}.*/'`;
+      const xml = await apiFetchText(
+        `/shared/mediabrowser.php?centerwidth=1000&type0=title&filter=${encodeURIComponent(fExpr)}&offset=0&window=12&mime=${encMime}&force_list=true`
+      );
+      const parsed = parseBrowseXml(xml);
+      for (const r of parsed.rows) {
+        const rTitle = normalizeSongKey(r.cols.title?.display || '');
+        const rArtist = normalizeSongKey(r.cols.artist?.display || '');
+        const titleOk = rTitle === normTitle || rTitle.includes(normTitle) || normTitle.includes(rTitle);
+        if (!titleOk) continue;
+        const artistTokens = normArtist.split(' ').filter((w) => w.length >= 2);
+        if (rArtist && artistTokens.length) {
+          const artistOk = artistTokens.some((tok) => rArtist.includes(tok)) || rArtist.includes(normArtist);
+          if (!artistOk) continue;
+        }
+        const matchObj = {
+          title: r.cols.title?.display || title,
+          artist: r.cols.artist?.display || artist,
+          stacklink: r.stacklink || r.cols.numtrack?.value || '',
+          mediaId: r.media_id || '',
+        };
+        if (matchObj.stacklink) {
+          chartMatchCache.set(cacheKey, matchObj);
+          return matchObj;
+        }
+      }
+    } catch {
+      // ignore match errors
+    }
+
+    chartMatchCache.set(cacheKey, null);
+    return null;
+  }
+
+  function openDownloadAdviceModal(item, chartLabel) {
+    if (!item || !el.downloadAdviceModal) return;
+    activeDlItem = item;
+    el.dlModalSub.textContent = `ติดอันดับ #${item.rank} · ${chartLabel || 'World Explore'}`;
+    const qStr = `${item.artist ? item.artist + ' - ' : ''}${item.title}`;
+    const qEnc = encodeURIComponent(qStr);
+    const qobuzUrl = item.qobuzSearchUrl || `https://www.qobuz.com/us-en/search?q=${qEnc}`;
+    const hdtracksUrl = item.hdtracksSearchUrl || `https://www.hdtracks.com/#/search/${qEnc}`;
+    const tidalUrl = item.tidalSearchUrl || `https://listen.tidal.com/search?q=${qEnc}`;
+    const itunesUrl = item.url && item.url.includes('apple.com')
+      ? item.url
+      : (item.itunesSearchUrl || `https://music.apple.com/search?term=${qEnc}`);
+
+    el.dlModalBody.innerHTML = `
+      <div class="fi-hero">
+        <div class="fi-art-wrap">
+          ${item.artwork ? `<img class="fi-art" src="${escHtml(item.artwork)}" alt="" />` : ''}
+          <div class="art-fallback" style="${item.artwork ? 'z-index:-1;' : ''}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </div>
+        </div>
+        <div class="fi-hero-meta">
+          <div class="fi-title">${escHtml(item.title)}</div>
+          <div class="fi-sub">${escHtml([item.artist, item.album].filter(Boolean).join(' · ') || '—')}</div>
+          <div class="fi-badges">
+            <span class="fi-badge gold">#${item.rank} Top 10</span>
+            ${item.genre ? `<span class="fi-badge">${escHtml(item.genre)}</span>` : ''}
+            <span class="fi-badge">ยังไม่มีใน Audio1</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dl-advice-banner">
+        <strong>คำแนะนำสำหรับระบบ Hi-Fi:</strong> เพลงนี้ยังไม่มีในคลังเครื่อง <strong>Audio1</strong> — แนะนำให้ดาวน์โหลดไฟล์ <strong>FLAC / WAV (Lossless / Hi-Res)</strong> จากร้านค้าด้านล่าง แล้วอัปโหลดเข้าเครื่องผ่านเมนู <strong>นำเข้าเพลง</strong> ได้ทันที
+      </div>
+
+      ${item.previewUrl ? `
+        <div class="fi-section">
+          <div class="fi-section-title">ฟังตัวอย่าง 30 วินาที (Preview)</div>
+          <audio controls preload="none" src="${escHtml(item.previewUrl)}" style="width:100%;height:38px;"></audio>
+        </div>
+      ` : ''}
+
+      <div class="fi-section">
+        <div class="fi-section-title">แหล่งซื้อ / ดาวน์โหลดไฟล์ Lossless &amp; ฟังออนไลน์</div>
+        <div class="dl-store-grid">
+          <a class="dl-store-card" href="${escHtml(qobuzUrl)}" target="_blank" rel="noopener">
+            <span class="dl-store-name">Qobuz Store ↗</span>
+            <span class="dl-store-desc">ซื้อดาวน์โหลด Hi-Res FLAC / WAV 24-bit</span>
+          </a>
+          <a class="dl-store-card" href="${escHtml(hdtracksUrl)}" target="_blank" rel="noopener">
+            <span class="dl-store-name">HDtracks ↗</span>
+            <span class="dl-store-desc">ดาวน์โหลดไฟล์ Lossless FLAC / WAV / DSD</span>
+          </a>
+          <a class="dl-store-card" href="${escHtml(tidalUrl)}" target="_blank" rel="noopener">
+            <span class="dl-store-name">Tidal ↗</span>
+            <span class="dl-store-desc">เปิดดูและฟังเพลงนี้บน Tidal Hi-Res</span>
+          </a>
+          <a class="dl-store-card" href="${escHtml(itunesUrl)}" target="_blank" rel="noopener">
+            <span class="dl-store-name">iTunes / Apple Music ↗</span>
+            <span class="dl-store-desc">เปิดหน้าเพลงบน Apple Music / iTunes Store</span>
+          </a>
+        </div>
+      </div>
+    `;
+    el.downloadAdviceModal.classList.remove('hidden');
+  }
+
+  function closeDownloadAdviceModal() {
+    if (!el.downloadAdviceModal) return;
+    el.downloadAdviceModal.querySelectorAll('audio').forEach((a) => a.pause());
+    el.downloadAdviceModal.classList.add('hidden');
+  }
+
+  async function renderHomeView() {
+    const seq = ++homeState.renderSeq;
+    const { topArtists, topGenres, totalPlays } = computeTasteWeights();
+
+    const tasteChipsHtml = [
+      `<span class="taste-chip gold">🧠 AI เรียนรู้แล้ว <strong>${totalPlays}</strong> ครั้ง</span>`,
+      ...topGenres.slice(0, 2).map((g) => `<span class="taste-chip">แนวที่ชอบ: <strong>${escHtml(g.name)}</strong></span>`),
+      ...topArtists.slice(0, 2).map((a) => `<span class="taste-chip">ศิลปินโปรด: <strong>${escHtml(a.name)}</strong></span>`),
+    ].join('');
+
+    el.contentRoot.innerHTML = `
+      <div class="home-page">
+        <section class="home-hero">
+          <div class="home-hero-text">
+            <div class="home-hero-kicker">✦ THE BEAST · SMART HI-FI HOME</div>
+            <h2 class="home-hero-title">${escHtml(getGreetingThai())} · พร้อมฟังเพลงคุณภาพสูงหรือยัง?</h2>
+            <p class="home-hero-sub">ระบบ AI จดจำเพลง แนวเพลง และศิลปินที่คุณฟังจากทั้ง Music Room และ This Browser เพื่อคัดสรรและสุ่มแนะนำเพลงสไตล์เดียวกันจากคลังในเครื่องของคุณ</p>
+            <div class="home-taste-chips" id="homeTasteChips">${tasteChipsHtml}</div>
+          </div>
+          <div class="home-hero-actions">
+            <button class="btn-primary" id="btnHomeAiRadio">🎲 สุ่มเพลงสไตล์คุณ</button>
+            <button class="btn-secondary" id="btnHomeReshuffle">↻ สุ่มแนะนำใหม่</button>
+          </div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-sec-head">
+            <div class="home-sec-title-wrap">
+              <h3 class="home-sec-title">✨ For You · เพลงแนะนำสำหรับคุณ</h3>
+              <p class="home-sec-sub">คัดและสุ่มจากคลังในเครื่องตามประวัติการฟังของคุณ (สไตล์ใกล้เคียง &amp; ศิลปินที่ชอบ)</p>
+            </div>
+            <div class="home-sec-controls">
+              <button class="btn-secondary" id="btnForYouRefresh">↻ สุ่มใหม่</button>
+            </div>
+          </div>
+          <div id="homeForYouRoot"><div class="fi-loading">กำลังวิเคราะห์รสนิยมและคัดเลือกเพลงจากคลัง Audio1…</div></div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-sec-head">
+            <div class="home-sec-title-wrap">
+              <h3 class="home-sec-title">🔥 HIT · เพลงฮิตเล่นบ่อย</h3>
+              <p class="home-sec-sub">อันดับเพลงที่คุณเปิดฟังบ่อยที่สุดบนเครื่องนี้</p>
+            </div>
+            <div class="home-sec-controls">
+              <button class="btn-secondary" id="btnHitViewRecent">ดูเล่นล่าสุดทั้งหมด</button>
+            </div>
+          </div>
+          <div id="homeHitRoot"><div class="fi-loading">กำลังสรุปอันดับเพลงที่เล่นบ่อย…</div></div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-sec-head">
+            <div class="home-sec-title-wrap">
+              <h3 class="home-sec-title">🌍 World Explore · Top 10 ชาร์ตโลก</h3>
+              <p class="home-sec-sub">เทียบเพลงฮิต Top 10 จาก Tidal &amp; iTunes กับคลังในเครื่อง — เพลงไหนยังไม่มีจะแนะนำให้ Download</p>
+            </div>
+            <div class="home-sec-controls">
+              <div class="we-tabs" role="tablist">
+                <button class="we-tab-btn ${homeState.weSource === 'tidal' ? 'active' : ''}" data-we-src="tidal">Tidal Top 10</button>
+                <button class="we-tab-btn ${homeState.weSource === 'itunes' ? 'active' : ''}" data-we-src="itunes">iTunes Top 10</button>
+              </div>
+              <div class="we-regions" role="group">
+                <button class="we-reg-btn ${homeState.weCountry === 'us' ? 'active' : ''}" data-we-cc="us">🌍 Global</button>
+                <button class="we-reg-btn ${homeState.weCountry === 'th' ? 'active' : ''}" data-we-cc="th">🇹🇭 ไทย</button>
+              </div>
+              <button class="icon-btn" id="btnWeRefresh" title="รีเฟรชชาร์ต Top 10" aria-label="รีเฟรชชาร์ต">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="homeWorldRoot"><div class="fi-loading">กำลังโหลดชาร์ต Top 10 และตรวจสอบเทียบคลังในเครื่อง…</div></div>
+        </section>
+      </div>
+    `;
+
+    const reshuffle = () => loadHomeForYouSection(seq);
+    const btnReshuffle = $('btnHomeReshuffle');
+    if (btnReshuffle) btnReshuffle.onclick = reshuffle;
+    const btnFyRef = $('btnForYouRefresh');
+    if (btnFyRef) btnFyRef.onclick = reshuffle;
+
+    const btnAiRadio = $('btnHomeAiRadio');
+    if (btnAiRadio) {
+      btnAiRadio.onclick = async () => {
+        if (!homeState.forYouItems.length) {
+          showToast('กำลังเตรียมเพลย์ลิสต์ AI…');
+          await buildForYouRecommendations();
+        }
+        if (!homeState.forYouItems.length) {
+          showToast('ยังไม่พบเพลงในคลัง Audio1');
+          return;
+        }
+        const shuffled = [...homeState.forYouItems].sort(() => Math.random() - 0.5);
+        const first = shuffled[0];
+        await playStack(first.stacklink, 0, `AI Mix · ${first.title}`);
+        for (const nextItem of shuffled.slice(1, 4)) {
+          queueStack(nextItem.stacklink, '').catch(() => {});
+        }
+      };
+    }
+
+    const btnHitRecent = $('btnHitViewRecent');
+    if (btnHitRecent) btnHitRecent.onclick = () => selectRootView('recent_played');
+
+    document.querySelectorAll('.we-tab-btn[data-we-src]').forEach((btn) => {
+      btn.onclick = () => {
+        homeState.weSource = btn.dataset.weSrc;
+        document.querySelectorAll('.we-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        loadHomeWorldExploreSection(seq, false);
+      };
+    });
+    document.querySelectorAll('.we-reg-btn[data-we-cc]').forEach((btn) => {
+      btn.onclick = () => {
+        homeState.weCountry = btn.dataset.weCc;
+        document.querySelectorAll('.we-reg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        loadHomeWorldExploreSection(seq, false);
+      };
+    });
+    const btnWeRef = $('btnWeRefresh');
+    if (btnWeRef) btnWeRef.onclick = () => loadHomeWorldExploreSection(seq, true);
+
+    Promise.all([
+      loadHomeForYouSection(seq),
+      loadHomeHitSection(seq),
+      loadHomeWorldExploreSection(seq, false),
+    ]);
+  }
+
+  async function loadHomeForYouSection(seq) {
+    const root = $('homeForYouRoot');
+    if (!root) return;
+    root.innerHTML = `<div class="fi-loading">กำลังสุ่มแนะนำเพลงสไตล์คุณจากคลัง Audio1…</div>`;
+    try {
+      const items = await buildForYouRecommendations();
+      if (seq !== homeState.renderSeq || currentRootView !== 'home') return;
+      if (!items.length) {
+        root.innerHTML = `<div class="home-empty-card">ยังไม่มีข้อมูลคลังเพลงจาก Audio1 — ลองเชื่อมต่อเครื่องเล่นเพลงแล้วกดรีเฟรชครับ</div>`;
+        return;
+      }
+      root.innerHTML = `
+        <div class="fy-grid">
+          ${items.map((it, idx) => {
+            const art = it.artUrl ? buildArtUrl(it.artUrl, 300) : '';
+            return `
+              <div class="fy-card" data-fy-idx="${idx}">
+                <div class="fy-cover-wrap">
+                  ${art ? `<img class="fy-cover" loading="lazy" src="${escHtml(art)}" alt="" onerror="this.style.display='none'" />` : ''}
+                  <div class="art-fallback" style="${art ? 'z-index:-1;' : ''}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+                  </div>
+                  <button class="fy-play-fab" data-fy-play="${idx}" title="เล่นทันที" aria-label="เล่นทันที">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+                  </button>
+                </div>
+                <div class="fy-title" title="${escHtml(it.title)}">${escHtml(it.title)}</div>
+                <div class="fy-artist" title="${escHtml(it.artist)}">${escHtml(it.artist)}</div>
+                <div class="fy-reason" title="${escHtml(it.reason)}">✦ ${escHtml(it.reason)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      root.querySelectorAll('.fy-card').forEach((card) => {
+        const idx = Number(card.dataset.fyIdx);
+        const item = items[idx];
+        card.onclick = (e) => {
+          if (e.target.closest('.fy-play-fab')) return;
+          openStacklink(item.stacklink, item.title, { parentKind: 'album_detail' });
+        };
+      });
+      root.querySelectorAll('.fy-play-fab').forEach((btn) => {
+        const idx = Number(btn.dataset.fyPlay);
+        const item = items[idx];
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          playStack(item.stacklink, 0, item.title);
+        };
+      });
+    } catch (err) {
+      if (seq !== homeState.renderSeq) return;
+      root.innerHTML = `<div class="home-empty-card">โหลดเพลงแนะนำไม่สำเร็จ: ${escHtml(err.message)}</div>`;
+    }
+  }
+
+  async function loadHomeHitSection(seq) {
+    const root = $('homeHitRoot');
+    if (!root) return;
+    try {
+      const items = await buildHitMostPlayed();
+      if (seq !== homeState.renderSeq || currentRootView !== 'home') return;
+      if (!items.length) {
+        root.innerHTML = `<div class="home-empty-card">ยังไม่มีประวัติการเล่นเพลง — ลองเปิดฟังเพลงสัก 1 เพลง แล้วระบบจะเริ่มจัดอันดับ HIT ให้อัตโนมัติ</div>`;
+        return;
+      }
+      root.innerHTML = `
+        <div class="hit-grid">
+          ${items.map((it, idx) => {
+            const rank = idx + 1;
+            const rankCls = rank === 1 ? 'r1' : rank === 2 ? 'r2' : rank === 3 ? 'r3' : '';
+            const art = it.artUrl ? buildArtUrl(it.artUrl, 120) : '';
+            return `
+              <div class="hit-row" data-hit-idx="${idx}">
+                <span class="hit-rank ${rankCls}">${rank}</span>
+                <div class="hit-art-wrap">
+                  ${art ? `<img class="hit-art" loading="lazy" src="${escHtml(art)}" alt="" onerror="this.style.display='none'" />` : ''}
+                </div>
+                <div class="hit-info">
+                  <div class="hit-title">${escHtml(it.title)}</div>
+                  <div class="hit-sub">${escHtml([it.artist, it.album].filter(Boolean).join(' · ') || 'ReQuest Audio1')}</div>
+                </div>
+                <div class="hit-right">
+                  <span class="hit-count-pill">${escHtml(it.badge)}</span>
+                  <button class="mini-action-btn icon-only" data-hit-queue="${idx}" title="เพิ่มเข้าคิว">+</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      root.querySelectorAll('.hit-row').forEach((row) => {
+        const idx = Number(row.dataset.hitIdx);
+        const item = items[idx];
+        row.onclick = (e) => {
+          if (e.target.closest('[data-hit-queue]')) return;
+          if (item.stacklink) playStack(item.stacklink, 0, item.title);
+        };
+      });
+      root.querySelectorAll('[data-hit-queue]').forEach((btn) => {
+        const idx = Number(btn.dataset.hitQueue);
+        const item = items[idx];
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          if (item.stacklink) queueStack(item.stacklink, item.title);
+        };
+      });
+    } catch (err) {
+      if (seq !== homeState.renderSeq) return;
+      root.innerHTML = `<div class="home-empty-card">โหลดอันดับ HIT ไม่สำเร็จ: ${escHtml(err.message)}</div>`;
+    }
+  }
+
+  async function loadHomeWorldExploreSection(seq, forceRefresh = false) {
+    const root = $('homeWorldRoot');
+    if (!root) return;
+    stopChartPreview();
+    const src = homeState.weSource;
+    const cc = homeState.weCountry;
+    const cacheKey = `${src}:${cc}`;
+
+    if (!forceRefresh && homeState.weCharts[cacheKey]) {
+      renderWorldExploreList(root, homeState.weCharts[cacheKey], seq);
+      return;
+    }
+
+    root.innerHTML = `<div class="fi-loading">กำลังดึงชาร์ต ${src === 'tidal' ? 'Tidal' : 'iTunes'} Top 10 (${cc === 'th' ? 'ไทย' : 'Global'})…</div>`;
+
+    if (!useProxy) {
+      root.innerHTML = `<div class="home-empty-card">ฟีเจอร์ World Explore ต้องรันผ่าน <code>server.py</code> เพื่อดึงชาร์ต Top 10 จากอินเทอร์เน็ต</div>`;
+      return;
+    }
+
+    try {
+      const resp = await fetch(`/api/charts?source=${encodeURIComponent(src)}&country=${encodeURIComponent(cc)}${forceRefresh ? '&refresh=1' : ''}`, { cache: 'no-store' });
+      const data = await resp.json();
+      if (seq !== homeState.renderSeq || currentRootView !== 'home') return;
+      if (!resp.ok || !Array.isArray(data.items) || !data.items.length) {
+        root.innerHTML = `<div class="home-empty-card">ดึงชาร์ตไม่สำเร็จ: ${escHtml(data.detail || data.error || 'ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต')}</div>`;
+        return;
+      }
+      homeState.weCharts[cacheKey] = data;
+      renderWorldExploreList(root, data, seq);
+    } catch (err) {
+      if (seq !== homeState.renderSeq) return;
+      root.innerHTML = `<div class="home-empty-card">ดึงชาร์ตไม่สำเร็จ: ${escHtml(err.message)}</div>`;
+    }
+  }
+
+  async function renderWorldExploreList(root, payload, seq) {
+    const items = payload.items || [];
+    const noteRight = payload.needsTidalKey
+      ? `<button class="mini-action-btn" id="btnWeConfigTidal">ตั้งค่า Tidal API</button>`
+      : `<span>อัปเดตล่าสุด · ตรวจสอบคลังในเครื่องอัตโนมัติ</span>`;
+
+    root.innerHTML = `
+      <div class="we-source-bar">
+        <span><strong>${escHtml(payload.chartTitle || 'Top 10')}</strong> · ${escHtml(payload.liveSource || '')}</span>
+        ${noteRight}
+      </div>
+      <div class="we-list" id="weListRows">
+        ${items.map((it, idx) => {
+          const rankCls = it.rank === 1 ? 'r1' : it.rank === 2 ? 'r2' : it.rank === 3 ? 'r3' : '';
+          return `
+            <div class="we-row" data-we-idx="${idx}">
+              <span class="hit-rank ${rankCls}">${it.rank}</span>
+              <div class="hit-art-wrap">
+                ${it.artwork ? `<img class="hit-art" loading="lazy" src="${escHtml(it.artwork)}" alt="" onerror="this.style.display='none'" />` : ''}
+              </div>
+              <div class="we-info">
+                <div class="we-title">${escHtml(it.title)}</div>
+                <div class="we-artist">${escHtml([it.artist, it.genre].filter(Boolean).join(' · '))}</div>
+              </div>
+              <div class="we-actions" id="weAct_${idx}">
+                ${it.previewUrl ? `<button class="we-btn-prev" data-preview="${escHtml(it.previewUrl)}" title="ฟังตัวอย่าง 30 วินาที">▶</button>` : ''}
+                <span class="we-badge">กำลังเช็กคลัง…</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    const cfgTidalBtn = $('btnWeConfigTidal');
+    if (cfgTidalBtn) {
+      cfgTidalBtn.onclick = () => openSettings();
+    }
+
+    root.querySelectorAll('.we-btn-prev[data-preview]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        toggleChartPreview(btn.dataset.preview);
+      };
+    });
+
+    for (let i = 0; i < items.length; i += 4) {
+      const slice = items.slice(i, i + 4);
+      const matches = await Promise.all(slice.map((it) => matchChartTrackInLibrary(it.title, it.artist)));
+      if (seq !== homeState.renderSeq || currentRootView !== 'home') return;
+
+      matches.forEach((match, offset) => {
+        const idx = i + offset;
+        const it = items[idx];
+        const actBox = $(`weAct_${idx}`);
+        if (!actBox) return;
+        const prevBtn = it.previewUrl
+          ? `<button class="we-btn-prev" data-preview="${escHtml(it.previewUrl)}" title="ฟังตัวอย่าง 30 วินาที">▶</button>`
+          : '';
+        if (match) {
+          actBox.innerHTML = `
+            ${prevBtn}
+            <span class="we-badge in-lib">✓ มีในเครื่อง</span>
+            <button class="we-btn-play" data-we-play="${idx}">▶ เล่นเลย</button>
+          `;
+          const playBtn = actBox.querySelector(`[data-we-play="${idx}"]`);
+          if (playBtn) {
+            playBtn.onclick = () => playStack(match.stacklink, 0, match.title);
+          }
+        } else {
+          actBox.innerHTML = `
+            ${prevBtn}
+            <span class="we-badge missing">ยังไม่มีในเครื่อง</span>
+            <button class="we-btn-dl" data-we-dl="${idx}">⬇ แนะนำ Download</button>
+          `;
+          const dlBtn = actBox.querySelector(`[data-we-dl="${idx}"]`);
+          if (dlBtn) {
+            dlBtn.onclick = () => openDownloadAdviceModal(it, payload.chartTitle);
+          }
+        }
+        const pb = actBox.querySelector('.we-btn-prev[data-preview]');
+        if (pb) {
+          pb.onclick = (e) => {
+            e.stopPropagation();
+            toggleChartPreview(pb.dataset.preview);
+          };
+        }
+      });
+    }
+    syncPreviewButtons();
+  }
+
   // --- Settings Modal ---
   function openSettings() {
     if (el.cfgPageTitle) el.cfgPageTitle.value = cfg.pageTitle;
     el.cfgTarget.value = cfg.target;
     el.cfgZone.value = cfg.zone;
     if (el.cfgBrowserQuality) el.cfgBrowserQuality.value = cfg.browserQuality;
+    if (el.cfgTidalClientId) el.cfgTidalClientId.value = tasteStore.tidalClientId || '';
+    if (el.cfgTidalClientSecret) el.cfgTidalClientSecret.value = '';
+    if (el.tidalCredStatus) {
+      el.tidalCredStatus.textContent = tasteStore.hasTidalCreds
+        ? '✓ เชื่อมต่อ Tidal API Credentials แล้ว (Client Secret ถูกเก็บอย่างปลอดภัยบนเซิร์ฟเวอร์)'
+        : 'หากยังไม่ตั้งค่า ระบบจะแสดงชาร์ต Global Streaming Top 10 พร้อมลิงก์เปิดบน Tidal ให้โดยอัตโนมัติ';
+    }
     if (serverInfo && serverInfo.lan_urls && serverInfo.lan_urls.length) {
       el.lanUrlsBox.innerHTML = serverInfo.lan_urls
         .map((u) => `<div><strong>${escHtml(u)}</strong></div>`)
@@ -5479,6 +6452,7 @@
       if (e.key === 'Escape') {
         closeRowActionMenu();
         closeFileInfoModal();
+        closeDownloadAdviceModal();
       }
     });
     el.contentScroll.addEventListener('scroll', closeRowActionMenu, { passive: true });
@@ -5659,6 +6633,88 @@
       if (e.target === el.npModal) el.npModal.classList.add('hidden');
     });
 
+    // Download Advice Modal (World Explore)
+    const btnCloseDl = $('btnCloseDlModal');
+    if (btnCloseDl) btnCloseDl.onclick = closeDownloadAdviceModal;
+    const btnDoneDl = $('btnDoneDlModal');
+    if (btnDoneDl) btnDoneDl.onclick = closeDownloadAdviceModal;
+    if (el.downloadAdviceModal) {
+      el.downloadAdviceModal.addEventListener('click', (e) => {
+        if (e.target === el.downloadAdviceModal) closeDownloadAdviceModal();
+      });
+    }
+    const btnDlCopy = $('btnDlCopyName');
+    if (btnDlCopy) {
+      btnDlCopy.onclick = () => {
+        if (!activeDlItem) return;
+        const qStr = `${activeDlItem.artist ? activeDlItem.artist + ' - ' : ''}${activeDlItem.title}`;
+        copyTextToClipboard(qStr, 'ชื่อเพลง');
+      };
+    }
+    const btnDlUpload = $('btnDlGoUpload');
+    if (btnDlUpload) {
+      btnDlUpload.onclick = () => {
+        closeDownloadAdviceModal();
+        selectRootView('upload');
+      };
+    }
+
+    // Tidal API Credentials & AI Taste Reset in Settings
+    const btnSaveTidal = $('btnSaveTidalCfg');
+    if (btnSaveTidal) {
+      btnSaveTidal.onclick = async () => {
+        if (!useProxy) {
+          showToast('ต้องรันผ่าน server.py เพื่อบันทึก Tidal API');
+          return;
+        }
+        const cid = (el.cfgTidalClientId?.value || '').trim();
+        const csec = (el.cfgTidalClientSecret?.value || '').trim();
+        try {
+          const resp = await fetch('/api/taste', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'set_tidal', clientId: cid, clientSecret: csec }),
+          });
+          if (resp.ok) {
+            const updated = await resp.json();
+            tasteStore = { ...tasteStore, ...updated };
+            saveLocalTaste();
+            homeState.weCharts = {};
+            if (el.tidalCredStatus) {
+              el.tidalCredStatus.textContent = tasteStore.hasTidalCreds
+                ? '✓ บันทึก Tidal API Credentials เรียบร้อยแล้ว'
+                : 'ล้างค่า Tidal API แล้ว (ใช้โหมด Live Streaming Top 10)';
+            }
+            showToast('บันทึกการตั้งค่า Tidal API แล้ว');
+          }
+        } catch (err) {
+          showToast('บันทึก Tidal API ไม่สำเร็จ: ' + err.message);
+        }
+      };
+    }
+    const btnResetTaste = $('btnResetTaste');
+    if (btnResetTaste) {
+      btnResetTaste.onclick = () => {
+        confirmDelete(
+          'รีเซ็ตข้อมูล AI เรียนรู้การฟัง?',
+          'ต้องการล้างประวัติการเล่นและโปรไฟล์รสนิยมที่ AI เรียนรู้ไว้ทั้งหมดหรือไม่? (ไม่กระทบไฟล์เพลงใน Audio1)',
+          async () => {
+            tasteStore = { ...tasteStore, tracks: {}, artists: {}, genres: {}, history: [] };
+            saveLocalTaste();
+            if (useProxy) {
+              await fetch('/api/taste', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'reset' }),
+              }).catch(() => {});
+            }
+            showToast('รีเซ็ตข้อมูล AI เรียนรู้การฟังเรียบร้อยแล้ว');
+            if (currentRootView === 'home') renderHomeView();
+          }
+        );
+      };
+    }
+
     // Settings Modal
     $('btnOpenSettingsSide').onclick = openSettings;
     $('btnOpenSettingsTop').onclick = openSettings;
@@ -5826,9 +6882,10 @@
       }
     }
 
-    // Start live player state polling & load initial library view
+    // Load persistent AI Taste profile, start live player polling & open Home landing view
+    await loadTasteProfile();
     pollLoop();
-    selectRootView('albums');
+    selectRootView('home');
   }
 
   init();

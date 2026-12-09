@@ -21,3 +21,4 @@ venv/
 *.log
 .env
 .env.local
+.thebeast_taste.json
