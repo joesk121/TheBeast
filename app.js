@@ -6624,6 +6624,11 @@
     el.cfgTarget.value = cfg.target;
     el.cfgZone.value = cfg.zone;
     if (el.cfgBrowserQuality) el.cfgBrowserQuality.value = cfg.browserQuality;
+    const targetBase = (cfg.target || DEFAULT_CFG.target).replace(/\/+$/, '');
+    const m2Link = $('linkLegacyM2');
+    const adminLink = $('linkLegacyAdmin');
+    if (m2Link) m2Link.href = `${targetBase}/m2/index.php`;
+    if (adminLink) adminLink.href = `${targetBase}/index.php`;
     if (el.cfgTidalClientId) el.cfgTidalClientId.value = tasteStore.tidalClientId || '';
     if (el.cfgTidalClientSecret) el.cfgTidalClientSecret.value = '';
     if (el.tidalCredStatus) {
@@ -7123,6 +7128,11 @@
       el.cfgTarget.value = cfg.target;
       el.cfgZone.value = cfg.zone;
       if (el.cfgBrowserQuality) el.cfgBrowserQuality.value = cfg.browserQuality;
+    const targetBase = (cfg.target || DEFAULT_CFG.target).replace(/\/+$/, '');
+    const m2Link = $('linkLegacyM2');
+    const adminLink = $('linkLegacyAdmin');
+    if (m2Link) m2Link.href = `${targetBase}/m2/index.php`;
+    if (adminLink) adminLink.href = `${targetBase}/index.php`;
       applyPageTitle();
       setOutputMode(cfg.outputMode, true);
       showToast('คืนค่าเริ่มต้นแล้ว');
@@ -7191,6 +7201,10 @@
         if (resp.ok) {
           serverInfo = await resp.json();
           useProxy = true;
+          // If the user has not saved a custom target override in this browser, adopt server.py's configured target
+          if (serverInfo.target && !localStorage.getItem(STORAGE_KEY)) {
+            cfg.target = String(serverInfo.target).replace(/\/+$/, '');
+          }
         }
       } catch {
         useProxy = false;

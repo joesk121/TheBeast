@@ -11,6 +11,7 @@ import argparse
 import base64
 import collections
 import http.client
+import ipaddress
 import json
 import os
 import platform
@@ -977,17 +978,39 @@ class TheBeastHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _is_allowed_lan_host(self, hostname):
+        if not hostname:
+            return False
+        h = hostname.strip().lower().rstrip(".")
+        if h in ("localhost", "ip6-localhost") or h.endswith(".local") or h.endswith(".lan"):
+            return True
+        try:
+            ip = ipaddress.ip_address(h)
+            if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+                return False
+            return ip.is_private or ip.is_loopback
+        except ValueError:
+            # Allow simple single-label LAN hostnames (e.g. "audio1", "request") without dots
+            return "." not in h and all(c.isalnum() or c == "-" for c in h)
+
     def _resolve_target(self):
-        """Allow optional X-Target-Host override (restricted to LAN/private HTTP hosts)."""
+        """Allow optional X-Target-Host override (strictly restricted to LAN/private HTTP hosts)."""
         override = self.headers.get("X-Target-Host", "").strip()
         base = override if override else self.target_base
         if not base.startswith("http://") and not base.startswith("https://"):
             base = "http://" + base
         parsed = urllib.parse.urlparse(base)
+        if parsed.scheme not in ("http", "https"):
+            return None
+        if override and not self._is_allowed_lan_host(parsed.hostname):
+            return None
         return parsed
 
     def _handle_proxy(self, method):
         target = self._resolve_target()
+        if target is None:
+            self._send_json(403, {"error": "Forbidden target host (only private LAN hosts are allowed)"})
+            return
         upstream_path = self.path[len("/proxy"):]  # keeps leading '/' and query string
         if not upstream_path.startswith("/"):
             upstream_path = "/" + upstream_path

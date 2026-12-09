@@ -17,28 +17,30 @@
 2. *(แนะนำสำหรับ iPad / iPhone)* กดปุ่ม **Share** → **Add to Home Screen** เพื่อเปิดแบบเต็มจอเหมือนแอป Roon / Tidal
 
 ### 4. บน Ubuntu Linux Server — แบบ Docker + อัปเดตอัตโนมัติจาก GitHub (แนะนำสำหรับเปิด 24 ชม.)
-ทุกครั้งที่มีการ `git push origin main` ระบบ **GitHub Actions** จะบิลด์ Docker Image (`ghcr.io/joesk121/thebeast:latest` รองรับทั้ง `amd64` และ `arm64`, ขนาดเล็ก ~50 MB) ให้อัตโนมัติ และ **Watchtower** บนเครื่อง Ubuntu จะคอยโหลดเวอร์ชันใหม่มารีสตาร์ทให้เองทุก 5 นาที *(ไม่ชนพอร์ตกับโปรเจค SDHCCTV และแชร์ `sdhcctv-watchtower` ตัวเดิมอัตโนมัติหากรันบนเครื่องเดียวกัน)*
+ทุกครั้งที่มีการ `git push origin main` ระบบ **GitHub Actions** จะบิลด์ Docker Image (`ghcr.io/joesk121/thebeast:latest` รองรับทั้ง `amd64` และ `arm64`, ขนาดเล็ก ~50 MB) ให้อัตโนมัติ และ **Watchtower** (`nickfedor/watchtower`) บนเครื่อง Ubuntu จะคอยโหลดเวอร์ชันใหม่มารีสตาร์ทให้เองทุก 5 นาที
 
 #### ติดตั้งครั้งเดียวจบด้วยสคริปต์อัตโนมัติ
 ```bash
 sudo mkdir -p /opt/thebeast && sudo chown "$USER:$USER" /opt/thebeast
 git clone https://github.com/joesk121/TheBeast.git /opt/thebeast
 cd /opt/thebeast
-sudo bash scripts/setup-ubuntu-server.sh
+# ระบุ IP เครื่อง ReQuest Audio ของคุณใน THEBEAST_TARGET
+sudo THEBEAST_TARGET=http://192.168.1.200 bash scripts/setup-ubuntu-server.sh
 ```
 
 สคริปต์จะตรวจสอบและติดตั้งให้ครบอัตโนมัติ:
-1. ตรวจระบบปฏิบัติการ + ทดสอบการเชื่อมต่อไปยัง Music Server (`http://10.116.1.200`)
+1. ตรวจระบบปฏิบัติการ + ทดสอบการเชื่อมต่อไปยัง Music Server (`THEBEAST_TARGET`)
 2. ติดตั้ง Docker (หากยังไม่มี) และเปิดพอร์ต `8080/tcp` บน UFW (หากเปิดใช้งานอยู่)
 3. สร้างโฟลเดอร์ `data/` เพื่อเก็บข้อมูล AI Taste Learning (`.thebeast_taste.json`) ไว้ไม่ให้หายเมื่ออัปเดตคอนเทนเนอร์
-4. ดึง Image ล่าสุดจาก `ghcr.io/joesk121/thebeast:latest` *(รองรับทั้ง Public และ Private Package)*
-5. เปิดใช้งาน `thebeast` และเช็กอัตโนมัติว่ามี `Watchtower` เดิมรันอยู่แล้วหรือไม่ (ถ้ามีจาก SDHCCTV จะแชร์ตัวเดิม ไม่รันซ้ำ)
+4. ดึง Image ล่าสุดจาก `ghcr.io/joesk121/thebeast:latest`
+5. เปิดใช้งาน `thebeast` และเช็กอัตโนมัติว่ามี `Watchtower` รุ่นใหม่รันอยู่แล้วหรือไม่ (หากมีอยู่แล้วจะแชร์ตัวเดิม ไม่รันซ้ำ)
 
 #### วิธีติดตั้งแบบไม่ `git clone` (ใช้เฉพาะ `docker-compose.yml`)
 ```bash
 mkdir -p ~/thebeast && cd ~/thebeast
 curl -fsSL https://raw.githubusercontent.com/joesk121/TheBeast/main/docker-compose.yml -o docker-compose.yml
-docker compose up -d          # หรือ docker compose up -d thebeast หากมี Watchtower จาก SDHCCTV อยู่แล้ว
+# แก้ THEBEAST_TARGET ใน docker-compose.yml ให้ตรงกับ IP เครื่อง ReQuest Audio ของคุณ
+docker compose up -d
 ```
 
 #### คำสั่งดูแล Docker บน Ubuntu
@@ -75,6 +77,14 @@ docker compose down                               # หยุดระบบ (�
 ## ปรับแต่งพอร์ตหรือ IP (ถ้าจำเป็น)
 สามารถรันผ่าน Terminal ด้วยพารามิเตอร์เพิ่มเติมได้:
 ```bash
-python3 server.py --port 8080 --target http://10.116.1.200
+python3 server.py --port 8080 --target http://<IP-ของเครื่อง-ReQuest-Audio>
 ```
 หรือเปลี่ยน IP / Zone ได้โดยตรงในเมนู **ตั้งค่า & LAN** บนหน้าเว็บ
+
+## ข้อควรระวังด้านความปลอดภัย (Security Notice)
+* แอปนี้ออกแบบมาสำหรับใช้งานใน **วง LAN ส่วนตัวภายในบ้าน** จึงไม่มีระบบล็อกอิน และมีเครื่องมือหลังบ้านที่สามารถอัปโหลด/ลบเพลง และสั่งรีสตาร์ท/ปิดเครื่อง ReQuest Audio ได้
+* **ห้าม Port Forward พอร์ต `8080` ออกสู่อินเทอร์เน็ตโดยตรง** หากต้องการควบคุมจากนอกบ้านแนะนำให้ใช้งานผ่าน VPN ส่วนตัว เช่น **Tailscale** หรือ **WireGuard**
+* Proxy (`X-Target-Host`) ใน `server.py` ถูกจำกัดให้เชื่อมต่อเฉพาะ Private LAN IP เท่านั้นเพื่อป้องกัน SSRF
+
+## License
+เผยแพร่ภายใต้ [MIT License](LICENSE) — ใช้งานได้ฟรีตามสภาพ (AS-IS) โดยไม่แก้ไขไฟล์ระบบใดๆ บนเครื่อง ReQuest Audio เดิม

@@ -4,7 +4,7 @@
 # =============================================================================
 # ตรวจสอบความพร้อมเครื่อง + ติดตั้ง Docker + ดึง Image จาก GitHub Container Registry
 # (ghcr.io/joesk121/thebeast:latest) + เปิด Watchtower อัปเดตอัตโนมัติทุก 5 นาที
-# (หากเครื่องนี้รัน SDHCCTV + sdhcctv-watchtower อยู่แล้ว จะแชร์ Watchtower ตัวเดิมอัตโนมัติ)
+# (หากเครื่องนี้มี Watchtower รุ่นใหม่รันอยู่แล้ว จะแชร์ Watchtower ตัวเดิมอัตโนมัติ)
 #
 # วิธีรัน:
 #   sudo bash scripts/setup-ubuntu-server.sh
@@ -150,7 +150,7 @@ if ! docker pull "$IMAGE_NAME" 2>/dev/null; then
 fi
 ok "ดึง Image ${IMAGE_NAME} ล่าสุดเรียบร้อยแล้ว"
 
-# 6. Start container (+ Watchtower if not already running from CCTV)
+# 6. Start container (+ Watchtower if no compatible Watchtower is already running)
 step "6/6 เปิดใช้งาน TheBeast และระบบอัปเดตอัตโนมัติ (Watchtower)"
 cd "$PROJECT_DIR"
 
